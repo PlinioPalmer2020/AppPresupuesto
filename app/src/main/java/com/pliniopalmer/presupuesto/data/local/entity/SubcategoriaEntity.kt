@@ -6,6 +6,14 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
+enum class TipoSubcategoria {
+    /** El presupuesto se repite cada mes y lo que sobra vuelve a "Sin asignar". */
+    MENSUAL,
+
+    /** Lo guardado se acumula de un mes a otro hasta que se gasta; no se repite solo. */
+    FONDO
+}
+
 @Entity(
     tableName = "subcategorias",
     foreignKeys = [
@@ -23,5 +31,7 @@ data class SubcategoriaEntity(
     val id: Long = 0,
     @ColumnInfo(name = "categoria_id")
     val categoriaId: Long,
-    val nombre: String
+    val nombre: String,
+    @ColumnInfo(defaultValue = "MENSUAL")
+    val tipo: TipoSubcategoria = TipoSubcategoria.MENSUAL
 )

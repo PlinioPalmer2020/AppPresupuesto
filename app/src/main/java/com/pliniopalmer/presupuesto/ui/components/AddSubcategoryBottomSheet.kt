@@ -1,16 +1,21 @@
 package com.pliniopalmer.presupuesto.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -27,27 +32,35 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.pliniopalmer.presupuesto.data.local.entity.SubcategoriaEntity
+import com.pliniopalmer.presupuesto.data.local.entity.TipoSubcategoria
+import com.pliniopalmer.presupuesto.ui.model.SubcategoriaSummary
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddSubcategoryBottomSheet(
     dineroRealDisponible: Double,
-    subcategoriaToEdit: SubcategoriaEntity? = null,
-    presupuestoActual: Double = 0.0,
+    subcategoriaToEdit: SubcategoriaSummary? = null,
     onDismissRequest: () -> Unit,
-    onConfirm: (nombre: String, presupuesto: Double) -> Unit
+    onConfirm: (nombre: String, presupuesto: Double, tipo: TipoSubcategoria) -> Unit
 ) {
+    // En un fondo se edita lo guardado este mes; en una mensual, su presupuesto (propio o heredado)
+    fun montoInicial(tipo: TipoSubcategoria): Double = when {
+        subcategoriaToEdit == null -> 0.0
+        tipo == TipoSubcategoria.FONDO || subcategoriaToEdit.esFondo -> subcategoriaToEdit.asignadoMes
+        else -> subcategoriaToEdit.restante + subcategoriaToEdit.gastadoTotal
+    }
+
+    val tipoOriginal = subcategoriaToEdit?.subcategoria?.tipo ?: TipoSubcategoria.MENSUAL
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var name by remember { mutableStateOf(subcategoriaToEdit?.nombre ?: "") }
-    var budgetText by remember { mutableStateOf(if (subcategoriaToEdit != null) presupuestoActual.toString() else "") }
+    var name by remember { mutableStateOf(subcategoriaToEdit?.subcategoria?.nombre ?: "") }
+    var tipo by remember { mutableStateOf(tipoOriginal) }
+    var budgetText by remember { mutableStateOf(if (subcategoriaToEdit != null) montoATexto(montoInicial(tipoOriginal)) else "") }
     var nameError by remember { mutableStateOf<String?>(null) }
     var budgetError by remember { mutableStateOf<String?>(null) }
 
     val isEditing = subcategoriaToEdit != null
-    val originalPresupuesto = if (isEditing) presupuestoActual else 0.0
     // Real cash available considering any budget already assigned to this subcategory if editing
-    val effectiveAvailableCash = dineroRealDisponible + originalPresupuesto
+    val effectiveAvailableCash = dineroRealDisponible + montoInicial(tipoOriginal)
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
@@ -56,10 +69,11 @@ fun AddSubcategoryBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 16.dp)
         ) {
             Text(
-                text = if (isEditing) "Ajustar Presupuesto" else "Nueva Subcategoría",
+                text = if (isEditing) "Editar Subcategoría" else "Nueva Subcategoría",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
@@ -74,7 +88,7 @@ fun AddSubcategoryBottomSheet(
                     .padding(12.dp)
             ) {
                 Text(
-                    text = "Dinero Real Disponible: ${formatCurrency(effectiveAvailableCash)}",
+                    text = "Disponible para asignar: ${formatCurrency(effectiveAvailableCash)}",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -106,23 +120,43 @@ fun AddSubcategoryBottomSheet(
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TipoSubcategoria.entries.forEach { opcion ->
+                    FilterChip(
+                        selected = tipo == opcion,
+                        onClick = {
+                            if (tipo != opcion) {
+                                tipo = opcion
+                                // Al editar, cada tipo parte de su propio monto para no guardar dos veces lo heredado
+                                if (isEditing) budgetText = montoATexto(montoInicial(opcion))
+                                budgetError = null
+                            }
+                        },
+                        label = { Text(if (opcion == TipoSubcategoria.FONDO) "Fondo" else "Mensual") }
+                    )
+                }
+            }
+            Text(
+                text = if (tipo == TipoSubcategoria.FONDO) {
+                    "Lo que guardes se acumula de un mes a otro hasta que lo gastes. No se repite solo."
+                } else {
+                    "El presupuesto se repite cada mes y lo que sobre vuelve a Sin asignar."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
             OutlinedTextField(
                 value = budgetText,
-                onValueChange = { newValue ->
-                    // Filtro que solo permite dígitos y un solo punto
-                    val filteredValue = newValue.filter { it.isDigit() || it == '.' }
-                    // Asegurar que solo haya un punto decimal
-                    val pointCount = filteredValue.count { it == '.' }
-                    if (pointCount <= 1) {
-                        // Limitar a máximo 2 decimales
-                        val parts = filteredValue.split(".")
-                        if (parts.size == 1 || (parts.size == 2 && parts[1].length <= 2)) {
-                            budgetText = filteredValue
-                            budgetError = null
-                        }
+                onValueChange = { nuevo ->
+                    filtrarMonto(nuevo)?.let {
+                        budgetText = it
+                        budgetError = null
                     }
                 },
-                label = { Text("Presupuesto Asignado ($)") },
+                label = { Text(if (tipo == TipoSubcategoria.FONDO) "Guardar este Mes ($)" else "Presupuesto Asignado ($)") },
                 placeholder = { Text("0.00") },
                 isError = budgetError != null,
                 singleLine = true,
@@ -138,6 +172,16 @@ fun AddSubcategoryBottomSheet(
                 )
             }
 
+            if (tipo == TipoSubcategoria.FONDO && subcategoriaToEdit != null) {
+                val saldo = subcategoriaToEdit.saldoAnterior + (budgetText.toDoubleOrNull() ?: 0.0) +
+                    subcategoriaToEdit.traspasosMes - subcategoriaToEdit.gastadoTotal
+                Text(
+                    text = "Saldo anterior: ${formatCurrency(subcategoriaToEdit.saldoAnterior)}. El fondo quedará en ${formatCurrency(saldo)}.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             Spacer(modifier = Modifier.height(24.dp))
 
             Button(
@@ -150,17 +194,17 @@ fun AddSubcategoryBottomSheet(
                         valid = false
                     }
                     if (budget == null || budget < 0) {
-                        budgetError = "Ingresa un presupuesto válido (>= 0)"
+                        budgetError = "Ingresa un monto válido (>= 0)"
                         valid = false
                     }
 
                     if (valid && budget != null) {
-                        onConfirm(name.trim(), budget)
+                        onConfirm(name.trim(), budget, tipo)
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(if (isEditing) "Guardar Cambios" else "Asignar Presupuesto")
+                Text(if (isEditing) "Guardar Cambios" else "Crear Subcategoría")
             }
 
             Spacer(modifier = Modifier.height(16.dp))

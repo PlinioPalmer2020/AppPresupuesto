@@ -5,6 +5,7 @@ import androidx.room.Relation
 import com.pliniopalmer.presupuesto.data.local.entity.CategoriaPrincipalEntity
 import com.pliniopalmer.presupuesto.data.local.entity.GastoEntity
 import com.pliniopalmer.presupuesto.data.local.entity.SubcategoriaEntity
+import com.pliniopalmer.presupuesto.data.local.entity.TraspasoEntity
 
 data class SubcategoriaConGastos(
     @Embedded val subcategoria: SubcategoriaEntity,
@@ -17,7 +18,17 @@ data class SubcategoriaConGastos(
         parentColumn = "id",
         entityColumn = "subcategoria_id"
     )
-    val presupuestos: List<com.pliniopalmer.presupuesto.data.local.entity.PresupuestoMensualEntity>
+    val presupuestos: List<com.pliniopalmer.presupuesto.data.local.entity.PresupuestoMensualEntity>,
+    @Relation(
+        parentColumn = "id",
+        entityColumn = "destino_id"
+    )
+    val traspasosEntrantes: List<TraspasoEntity> = emptyList(),
+    @Relation(
+        parentColumn = "id",
+        entityColumn = "origen_id"
+    )
+    val traspasosSalientes: List<TraspasoEntity> = emptyList()
 )
 
 data class CategoriaConSubcategorias(

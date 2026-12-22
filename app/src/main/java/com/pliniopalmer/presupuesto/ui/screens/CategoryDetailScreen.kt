@@ -44,10 +44,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.pliniopalmer.presupuesto.data.local.entity.GastoEntity
-import com.pliniopalmer.presupuesto.data.local.entity.SubcategoriaEntity
+import com.pliniopalmer.presupuesto.data.local.entity.TraspasoEntity
 import com.pliniopalmer.presupuesto.ui.components.AddExpenseBottomSheet
 import com.pliniopalmer.presupuesto.ui.components.AddSubcategoryBottomSheet
+import com.pliniopalmer.presupuesto.ui.components.FondoCard
 import com.pliniopalmer.presupuesto.ui.components.MonthSelector
+import com.pliniopalmer.presupuesto.ui.components.MoveMoneyBottomSheet
 import com.pliniopalmer.presupuesto.ui.components.SubcategoryCard
 import com.pliniopalmer.presupuesto.ui.components.formatCurrency
 import com.pliniopalmer.presupuesto.ui.components.formatMonthString
@@ -71,6 +73,8 @@ fun CategoryDetailScreen(
     var subcategoryToEdit by remember { mutableStateOf<SubcategoriaSummary?>(null) }
     var subcategoryForExpense by remember { mutableStateOf<SubcategoriaSummary?>(null) }
     var subcategoryToDelete by remember { mutableStateOf<SubcategoriaSummary?>(null) }
+    var fondoParaMover by remember { mutableStateOf<SubcategoriaSummary?>(null) }
+    var traspasoToDelete by remember { mutableStateOf<TraspasoEntity?>(null) }
     var expenseToDelete by remember { mutableStateOf<GastoEntity?>(null) }
 
     Scaffold(
@@ -120,7 +124,8 @@ fun CategoryDetailScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
-                contentPadding = PaddingValues(16.dp),
+                // El margen inferior deja libre la última tarjeta bajo el botón flotante
+                contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 item {
@@ -245,7 +250,7 @@ fun CategoryDetailScreen(
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
-                                    text = "Crea subcategorías (ej. UNAPEC, ITLA) para asignarles parte de tu Dinero Real Disponible.",
+                                    text = "Crea subcategorías (ej. UNAPEC, ITLA) para asignarles parte de tu dinero sin asignar.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     textAlign = TextAlign.Center,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -255,7 +260,20 @@ fun CategoryDetailScreen(
                     }
                 } else {
                     items(categorySummary.subcategorias, key = { it.subcategoria.id }) { subSummary ->
-                        SubcategoryCard(
+                        if (subSummary.esFondo) {
+                            FondoCard(
+                                summary = subSummary,
+                                onAddExpenseClick = { subcategoryForExpense = subSummary },
+                                onMoverClick = { fondoParaMover = subSummary },
+                                onEditClick = {
+                                    subcategoryToEdit = subSummary
+                                    showAddSubcategorySheet = true
+                                },
+                                onDeleteClick = { subcategoryToDelete = subSummary },
+                                onDeleteExpenseClick = { expenseToDelete = it },
+                                onDeleteTraspasoClick = { traspasoToDelete = it }
+                            )
+                        } else SubcategoryCard(
                             summary = subSummary,
                             onAddExpenseClick = {
                                 subcategoryForExpense = subSummary
@@ -281,19 +299,17 @@ fun CategoryDetailScreen(
     if (showAddSubcategorySheet) {
         AddSubcategoryBottomSheet(
             dineroRealDisponible = uiState.overview.dineroRealDisponible,
-            subcategoriaToEdit = subcategoryToEdit?.subcategoria,
-            presupuestoActual = subcategoryToEdit?.let { it.restante + it.gastadoTotal } ?: 0.0,
+            subcategoriaToEdit = subcategoryToEdit,
             onDismissRequest = {
                 showAddSubcategorySheet = false
                 subcategoryToEdit = null
             },
-            onConfirm = { nombre, presupuesto ->
+            onConfirm = { nombre, presupuesto, tipo ->
                 val editing = subcategoryToEdit
                 if (editing != null) {
-                    viewModel.updateSubcategoria(editing.subcategoria.copy(nombre = nombre))
-                    viewModel.updateSubcategoriaPresupuesto(editing.subcategoria.id, viewModel.currentMes.value.toString(), presupuesto)
+                    viewModel.updateSubcategoria(editing.subcategoria.copy(nombre = nombre, tipo = tipo), presupuesto)
                 } else {
-                    viewModel.addSubcategoria(categoriaId, nombre, presupuesto)
+                    viewModel.addSubcategoria(categoriaId, nombre, presupuesto, tipo)
                 }
                 showAddSubcategorySheet = false
                 subcategoryToEdit = null
@@ -313,13 +329,51 @@ fun CategoryDetailScreen(
         )
     }
 
+    fondoParaMover?.let { origen ->
+        MoveMoneyBottomSheet(
+            origen = origen,
+            otrosFondos = uiState.categorias.flatMap { it.subcategorias }
+                .filter { it.esFondo && it.subcategoria.id != origen.subcategoria.id },
+            otroMes = uiState.mesSeleccionado.takeIf { it != uiState.mesReal }?.let { formatMonthString(it.toString()) },
+            onDismissRequest = { fondoParaMover = null },
+            onConfirm = { destinoId, monto ->
+                viewModel.moverDinero(origen.subcategoria.id, destinoId, monto)
+                fondoParaMover = null
+            }
+        )
+    }
+
+    traspasoToDelete?.let { traspaso ->
+        AlertDialog(
+            onDismissRequest = { traspasoToDelete = null },
+            title = { Text("Deshacer Movimiento") },
+            text = {
+                Text("¿Deseas deshacer este movimiento de ${formatCurrency(traspaso.monto)}? El dinero volverá a donde estaba.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteTraspaso(traspaso.id)
+                        traspasoToDelete = null
+                    }
+                ) {
+                    Text("Deshacer", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { traspasoToDelete = null }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
     subcategoryToDelete?.let { subSummary ->
         AlertDialog(
             onDismissRequest = { subcategoryToDelete = null },
             title = { Text("Eliminar Subcategoría") },
             text = {
-                val presu = subSummary.restante + subSummary.gastadoTotal
-                Text("¿Deseas eliminar la subcategoría '${subSummary.subcategoria.nombre}'? Su presupuesto asignado de ${formatCurrency(presu)} volverá automáticamente a tu Dinero Real Disponible.")
+                Text("¿Deseas eliminar la subcategoría '${subSummary.subcategoria.nombre}'? Se eliminarán también sus gastos de todos los meses, y tanto lo apartado como lo gastado volverá a Sin asignar.")
             },
             confirmButton = {
                 TextButton(

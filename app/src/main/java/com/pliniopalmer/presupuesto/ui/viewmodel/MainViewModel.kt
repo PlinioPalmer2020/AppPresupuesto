@@ -7,6 +7,7 @@ import com.pliniopalmer.presupuesto.data.local.entity.CategoriaPrincipalEntity
 import com.pliniopalmer.presupuesto.data.local.entity.GastoEntity
 import com.pliniopalmer.presupuesto.data.local.entity.IngresoEntity
 import com.pliniopalmer.presupuesto.data.local.entity.SubcategoriaEntity
+import com.pliniopalmer.presupuesto.data.local.entity.TipoSubcategoria
 import com.pliniopalmer.presupuesto.data.local.entity.UsuarioEntity
 import com.pliniopalmer.presupuesto.data.local.model.CategoriaConSubcategorias
 import com.pliniopalmer.presupuesto.data.local.model.SubcategoriaConGastos
@@ -16,6 +17,7 @@ import com.pliniopalmer.presupuesto.ui.model.CategoriaSummary
 import com.pliniopalmer.presupuesto.ui.model.FinancialOverview
 import com.pliniopalmer.presupuesto.ui.model.MainUiState
 import com.pliniopalmer.presupuesto.ui.model.SubcategoriaSummary
+import com.pliniopalmer.presupuesto.ui.model.TraspasoItem
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -92,6 +94,8 @@ class MainViewModel(
         val overview = FinancialOverview(
             dineroRealDisponible = dineroRealDisponible,
             totalIngresos = totalIngresosAllTime,
+            gastadoHistorico = calculateGastadoHistorico(categoryRelations),
+            totalApartado = calculateApartado(categoryRelations, real),
             totalPresupuestado = totalPresupuestadoActual,
             totalGastado = totalGastadoActual
         )
@@ -247,27 +251,37 @@ class MainViewModel(
         }
     }
 
-    fun addSubcategoria(categoriaId: Long, nombre: String, presupuesto: Double) {
+    fun addSubcategoria(categoriaId: Long, nombre: String, presupuesto: Double, tipo: TipoSubcategoria) {
         val mes = currentMes.value.toString()
         viewModelScope.launch {
             repository.addSubcategoria(
                 categoriaId = categoriaId,
                 nombre = nombre.trim(),
                 presupuesto = presupuesto,
-                mes = mes
+                mes = mes,
+                tipo = tipo
             )
         }
     }
 
-    fun updateSubcategoria(subcategoria: SubcategoriaEntity) {
+    fun updateSubcategoria(subcategoria: SubcategoriaEntity, presupuesto: Double) {
+        val mes = currentMes.value.toString()
         viewModelScope.launch {
-            repository.updateSubcategoria(subcategoria)
+            repository.updateSubcategoria(subcategoria, mes, presupuesto)
         }
     }
 
-    fun updateSubcategoriaPresupuesto(subcategoriaId: Long, mes: String, monto: Double) {
+    /** Mueve dinero de un fondo a otro, o a "Sin asignar" si [destinoId] es nulo. */
+    fun moverDinero(origenId: Long, destinoId: Long?, monto: Double) {
+        val mes = currentMes.value.toString()
         viewModelScope.launch {
-            repository.updateSubcategoriaPresupuesto(subcategoriaId, mes, monto)
+            repository.addTraspaso(origenId, destinoId, monto, mes)
+        }
+    }
+
+    fun deleteTraspaso(traspasoId: Long) {
+        viewModelScope.launch {
+            repository.deleteTraspaso(traspasoId)
         }
     }
 
@@ -322,45 +336,94 @@ class MainViewModel(
         ): List<CategoriaSummary> {
             val inicio = mes.atDay(1).atStartOfDay(zona).toInstant().toEpochMilli()
             val fin = mes.plusMonths(1).atDay(1).atStartOfDay(zona).toInstant().toEpochMilli()
-            return categorias.map { calculateCategoriaSummary(it, inicio, fin, mes.toString()) }
+            val nombres = categorias.flatMap { it.subcategoriasConGastos }
+                .associate { it.subcategoria.id to it.subcategoria.nombre }
+            return categorias.map { calculateCategoriaSummary(it, inicio, fin, mes.toString(), nombres) }
         }
 
         /**
-         * Ingresos totales menos los gastos de los demás meses, menos lo comprometido en [mesReal]:
-         * por subcategoría, lo presupuestado o lo gastado (el que sea mayor).
+         * Dinero reservado a hoy: lo que queda por gastar de las mensuales en [mesReal] más el saldo
+         * de los fondos. Un saldo negativo no reserva nada; ese exceso ya salió de "Sin asignar".
          */
+        fun calculateApartado(
+            categorias: List<CategoriaConSubcategorias>,
+            mesReal: YearMonth,
+            zona: ZoneId = ZoneId.systemDefault()
+        ): Double = calculateCategoriaSummaries(categorias, mesReal, zona)
+            .flatMap { it.subcategorias }
+            .sumOf { (if (it.esFondo) it.saldoTotal else it.restante).coerceAtLeast(0.0) }
+
+        fun calculateGastadoHistorico(categorias: List<CategoriaConSubcategorias>): Double =
+            categorias.sumOf { cat ->
+                cat.subcategoriasConGastos.sumOf { sub -> sub.gastos.sumOf { it.monto } }
+            }
+
+        /** "Sin asignar": lo que queda de los ingresos tras restar todo lo gastado y lo apartado. */
         fun calculateDineroRealDisponible(
             totalIngresos: Double,
             categorias: List<CategoriaConSubcategorias>,
             mesReal: YearMonth,
             zona: ZoneId = ZoneId.systemDefault()
-        ): Double {
-            val subcategorias = calculateCategoriaSummaries(categorias, mesReal, zona).flatMap { it.subcategorias }
-            val gastosTotales = categorias.sumOf { cat ->
-                cat.subcategoriasConGastos.sumOf { sub -> sub.gastos.sumOf { it.monto } }
-            }
-            val gastosOtrosMeses = gastosTotales - subcategorias.sumOf { it.gastadoTotal }
-            val comprometido = subcategorias.sumOf { maxOf(it.restante + it.gastadoTotal, it.gastadoTotal) }
-            return totalIngresos - gastosOtrosMeses - comprometido
+        ): Double = redondear(
+            totalIngresos - calculateGastadoHistorico(categorias) - calculateApartado(categorias, mesReal, zona)
+        )
+
+        /** Redondea a centavos para que un saldo en cero sea exactamente cero. */
+        private fun redondear(monto: Double): Double = Math.round(monto * 100) / 100.0
+
+        /** Un fondo en cero ya cumplió su propósito: solo alerta si quedó en negativo. */
+        private fun calcularEstado(restante: Double, porcentajeRestante: Float, esFondo: Boolean) = when {
+            esFondo -> if (restante < 0) BudgetStatus.AGOTADO_O_EXCEDIDO else BudgetStatus.DISPONIBLE
+            restante <= 0 -> BudgetStatus.AGOTADO_O_EXCEDIDO
+            porcentajeRestante <= 0.25f -> BudgetStatus.AGOTANDOSE
+            else -> BudgetStatus.DISPONIBLE
         }
 
         fun calculateSubcategoriaSummary(
             subWithGastos: SubcategoriaConGastos,
             currentMonthStart: Long,
             nextMonthStart: Long,
-            mesActual: String
+            mesActual: String,
+            nombres: Map<Long, String>
         ): SubcategoriaSummary {
             val sub = subWithGastos.subcategoria
+            val esFondo = sub.tipo == TipoSubcategoria.FONDO
             // Filtrar gastos por fecha (mes actual)
             val gastos = subWithGastos.gastos.filter { it.fecha in currentMonthStart until nextMonthStart }
             
             // Buscar el presupuesto para el mes actual. Si no existe, buscamos el más reciente de los meses anteriores.
-            val presupuesto = subWithGastos.presupuestos.find { it.mes == mesActual }?.monto 
+            val presupuestoMensual = subWithGastos.presupuestos.find { it.mes == mesActual }?.monto 
                 ?: subWithGastos.presupuestos.filter { it.mes < mesActual }.maxByOrNull { it.mes }?.monto 
                 ?: 0.0
-            
+
+            // Como fondo solo cuenta lo guardado de forma explícita: nada se hereda
+            fun nombreDe(id: Long?) = id?.let { nombres[it] } ?: "Sin asignar"
+            val traspasos = subWithGastos.traspasosEntrantes.map {
+                TraspasoItem(it, "Desde ${nombreDe(it.origenId)}", it.monto)
+            } + subWithGastos.traspasosSalientes.map {
+                TraspasoItem(it, "Hacia ${nombreDe(it.destinoId)}", -it.monto)
+            }
+            val traspasosDelMes = traspasos.filter { it.traspaso.mes == mesActual }
+            val asignadoMes = subWithGastos.presupuestos.find { it.mes == mesActual }?.monto ?: 0.0
+            val saldoAnterior = redondear(
+                subWithGastos.presupuestos.filter { it.mes < mesActual }.sumOf { it.monto } +
+                    traspasos.filter { it.traspaso.mes < mesActual }.sumOf { it.monto } -
+                    subWithGastos.gastos.filter { it.fecha < currentMonthStart }.sumOf { it.monto }
+            )
+            val saldoTotal = redondear(
+                subWithGastos.presupuestos.sumOf { it.monto } +
+                    traspasos.sumOf { it.monto } -
+                    subWithGastos.gastos.sumOf { it.monto }
+            )
+
+            val presupuesto = if (esFondo) {
+                saldoAnterior + asignadoMes + traspasosDelMes.sumOf { it.monto }
+            } else {
+                presupuestoMensual
+            }
+
             val gastadoTotal = gastos.sumOf { it.monto }
-            val restante = presupuesto - gastadoTotal
+            val restante = redondear(presupuesto - gastadoTotal)
 
             val porcentajeRestante = if (presupuesto > 0) {
                 (restante / presupuesto).toFloat().coerceIn(0f, 1f)
@@ -370,11 +433,7 @@ class MainViewModel(
                 1f
             }
 
-            val status = when {
-                restante <= 0 -> BudgetStatus.AGOTADO_O_EXCEDIDO
-                porcentajeRestante <= 0.25f -> BudgetStatus.AGOTANDOSE
-                else -> BudgetStatus.DISPONIBLE
-            }
+            val status = calcularEstado(restante, porcentajeRestante, esFondo)
 
             return SubcategoriaSummary(
                 subcategoria = sub,
@@ -382,7 +441,11 @@ class MainViewModel(
                 gastadoTotal = gastadoTotal,
                 restante = restante,
                 porcentajeRestante = porcentajeRestante,
-                status = status
+                status = status,
+                asignadoMes = asignadoMes,
+                saldoAnterior = saldoAnterior,
+                traspasos = traspasosDelMes,
+                saldoTotal = saldoTotal
             )
         }
 
@@ -390,17 +453,18 @@ class MainViewModel(
             rel: CategoriaConSubcategorias,
             currentMonthStart: Long,
             nextMonthStart: Long,
-            mesActual: String
+            mesActual: String,
+            nombres: Map<Long, String>
         ): CategoriaSummary {
             val subSummaries = rel.subcategoriasConGastos.map { 
-                calculateSubcategoriaSummary(it, currentMonthStart, nextMonthStart, mesActual) 
+                calculateSubcategoriaSummary(it, currentMonthStart, nextMonthStart, mesActual, nombres) 
             }
             // En vez de sacar presupuesto de la entidad base, lo sumamos del summary de cada subcategoria
             val presupuestoTotal = subSummaries.sumOf { summary -> 
                 summary.restante + summary.gastadoTotal
             }
             val gastadoTotal = subSummaries.sumOf { it.gastadoTotal }
-            val restante = presupuestoTotal - gastadoTotal
+            val restante = redondear(presupuestoTotal - gastadoTotal)
 
             val porcentajeRestante = if (presupuestoTotal > 0) {
                 (restante / presupuestoTotal).toFloat().coerceIn(0f, 1f)
@@ -410,11 +474,11 @@ class MainViewModel(
                 1f
             }
 
-            val status = when {
-                restante <= 0 -> BudgetStatus.AGOTADO_O_EXCEDIDO
-                porcentajeRestante <= 0.25f -> BudgetStatus.AGOTANDOSE
-                else -> BudgetStatus.DISPONIBLE
-            }
+            val status = calcularEstado(
+                restante,
+                porcentajeRestante,
+                esFondo = subSummaries.isNotEmpty() && subSummaries.all { it.esFondo }
+            )
 
             return CategoriaSummary(
                 categoria = rel.categoria,

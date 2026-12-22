@@ -4,6 +4,8 @@ import com.pliniopalmer.presupuesto.data.local.entity.CategoriaPrincipalEntity
 import com.pliniopalmer.presupuesto.data.local.entity.GastoEntity
 import com.pliniopalmer.presupuesto.data.local.entity.PresupuestoMensualEntity
 import com.pliniopalmer.presupuesto.data.local.entity.SubcategoriaEntity
+import com.pliniopalmer.presupuesto.data.local.entity.TipoSubcategoria
+import com.pliniopalmer.presupuesto.data.local.entity.TraspasoEntity
 import com.pliniopalmer.presupuesto.data.local.model.CategoriaConSubcategorias
 import com.pliniopalmer.presupuesto.data.local.model.SubcategoriaConGastos
 import com.pliniopalmer.presupuesto.ui.model.BudgetStatus
@@ -37,6 +39,14 @@ class BudgetMathTest {
             PresupuestoMensualEntity(subcategoriaId = id, mes = mes.toString(), monto = monto)
         }
     )
+
+    private fun fondo(id: Long, guardado: Map<YearMonth, Double>, vararg gastos: Pair<Long, Double>) =
+        sub(id, guardado, *gastos).let {
+            it.copy(subcategoria = it.subcategoria.copy(tipo = TipoSubcategoria.FONDO))
+        }
+
+    private fun sinAsignar(ingresos: Double, mesReal: YearMonth, vararg subs: SubcategoriaConGastos) =
+        MainViewModel.calculateDineroRealDisponible(ingresos, categorias(*subs), mesReal, zona)
 
     private fun categorias(vararg subs: SubcategoriaConGastos) = listOf(
         CategoriaConSubcategorias(
@@ -117,6 +127,85 @@ class BudgetMathTest {
         )
 
         assertEquals(400.0, MainViewModel.calculateDineroRealDisponible(1000.0, categorias, marzo, zona), 0.01)
+    }
+
+    @Test
+    fun loGuardadoEnUnMesSeGastaEnElSiguienteYElFondoQuedaEnCero() {
+        val abril = marzo.plusMonths(1)
+        val mayo = marzo.plusMonths(2)
+        val antes = fondo(1, mapOf(marzo to 50000.0))
+        val despues = fondo(1, mapOf(marzo to 50000.0), fecha(abril) to 50000.0)
+
+        assertEquals(50000.0, resumen(antes, abril).restante, 0.0)
+        assertEquals(30000.0, sinAsignar(80000.0, abril, antes), 0.0)
+
+        // Queda en cero sin alerta, y el mes siguiente no se vuelve a apartar nada
+        for (mes in listOf(abril, mayo)) {
+            assertEquals(0.0, resumen(despues, mes).restante, 0.0)
+            assertEquals(BudgetStatus.DISPONIBLE, resumen(despues, mes).status)
+            assertEquals(30000.0, sinAsignar(80000.0, mes, despues), 0.0)
+        }
+        // El mes en que se guardó sigue mostrando su saldo de entonces
+        assertEquals(50000.0, resumen(despues, marzo).restante, 0.0)
+    }
+
+    @Test
+    fun elFondoAcumulaVariosMeses() {
+        val sub = fondo(
+            1,
+            mapOf(marzo.minusMonths(2) to 100.0, marzo.minusMonths(1) to 100.0, marzo to 50.0),
+            fecha(marzo.minusMonths(1)) to 30.0,
+            fecha(marzo) to 20.0
+        )
+        val summary = resumen(sub, marzo)
+
+        assertEquals(170.0, summary.saldoAnterior, 0.0)
+        assertEquals(50.0, summary.asignadoMes, 0.0)
+        assertEquals(200.0, summary.restante, 0.0)
+    }
+
+    @Test
+    fun elSobregiroDeUnFondoSaleDeSinAsignar() {
+        val sub = fondo(1, mapOf(marzo to 100.0), fecha(marzo) to 130.0)
+
+        assertEquals(-30.0, resumen(sub, marzo).restante, 0.0)
+        assertEquals(BudgetStatus.AGOTADO_O_EXCEDIDO, resumen(sub, marzo).status)
+        assertEquals(870.0, sinAsignar(1000.0, marzo, sub), 0.0)
+        // Y se arrastra: lo próximo que se guarde cubre primero el faltante
+        assertEquals(-30.0, resumen(sub, marzo.plusMonths(1)).saldoAnterior, 0.0)
+    }
+
+    @Test
+    fun gastoFuturoDelFondoNoSeDescuentaDosVeces() {
+        val sub = fondo(1, mapOf(marzo to 100.0), fecha(marzo.plusMonths(1)) to 60.0)
+
+        assertEquals(900.0, sinAsignar(1000.0, marzo, sub), 0.0)
+        assertEquals(40.0, resumen(sub, marzo).movible, 0.0)
+    }
+
+    @Test
+    fun losTraspasosSacanDeUnFondoYEntranEnOtro() {
+        val aFondo = TraspasoEntity(id = 1, origenId = 1, destinoId = 2, monto = 30.0, mes = marzo.toString())
+        val aSinAsignar = TraspasoEntity(id = 2, origenId = 1, destinoId = null, monto = 20.0, mes = marzo.toString())
+        val origen = fondo(1, mapOf(marzo to 100.0)).copy(traspasosSalientes = listOf(aFondo, aSinAsignar))
+        val destino = fondo(2, emptyMap()).copy(traspasosEntrantes = listOf(aFondo))
+        val (resumenOrigen, resumenDestino) =
+            MainViewModel.calculateCategoriaSummaries(categorias(origen, destino), marzo, zona).single().subcategorias
+
+        assertEquals(50.0, resumenOrigen.restante, 0.0)
+        assertEquals(listOf("Hacia Sub 2", "Hacia Sin asignar"), resumenOrigen.traspasos.map { it.descripcion })
+        assertEquals(30.0, resumenDestino.restante, 0.0)
+        assertEquals("Desde Sub 1", resumenDestino.traspasos.single().descripcion)
+        // Solo lo devuelto aumenta "Sin asignar"
+        assertEquals(920.0, sinAsignar(1000.0, marzo, origen, destino), 0.0)
+    }
+
+    @Test
+    fun losCentavosNoDejanResiduos() {
+        val sub = fondo(1, mapOf(marzo to 0.1, marzo.plusMonths(1) to 0.2), fecha(marzo.plusMonths(1)) to 0.3)
+
+        assertEquals(0.0, resumen(sub, marzo.plusMonths(1)).restante, 0.0)
+        assertEquals(BudgetStatus.DISPONIBLE, resumen(sub, marzo.plusMonths(1)).status)
     }
 
     @Test

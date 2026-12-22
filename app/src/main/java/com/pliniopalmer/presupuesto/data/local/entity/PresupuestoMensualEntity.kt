@@ -16,7 +16,7 @@ import androidx.room.PrimaryKey
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index("subcategoria_id"), Index("mes")]
+    indices = [Index("subcategoria_id", "mes", unique = true), Index("mes")]
 )
 data class PresupuestoMensualEntity(
     @PrimaryKey(autoGenerate = true)

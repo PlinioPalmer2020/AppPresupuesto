@@ -37,7 +37,7 @@ fun FinancialSummaryCard(
                 .padding(20.dp)
         ) {
             Text(
-                text = "Dinero Real Disponible",
+                text = "Sin Asignar",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -66,7 +66,7 @@ fun FinancialSummaryCard(
             ) {
                 Column {
                     Text(
-                        text = "Total Presupuestado",
+                        text = "Presupuesto del Mes",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

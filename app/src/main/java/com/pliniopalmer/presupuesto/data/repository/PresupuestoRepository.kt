@@ -1,11 +1,14 @@
 package com.pliniopalmer.presupuesto.data.repository
 
+import androidx.room.withTransaction
 import com.pliniopalmer.presupuesto.data.local.AppDatabase
 import com.pliniopalmer.presupuesto.data.local.UserPreferences
 import com.pliniopalmer.presupuesto.data.local.entity.CategoriaPrincipalEntity
 import com.pliniopalmer.presupuesto.data.local.entity.GastoEntity
 import com.pliniopalmer.presupuesto.data.local.entity.IngresoEntity
 import com.pliniopalmer.presupuesto.data.local.entity.SubcategoriaEntity
+import com.pliniopalmer.presupuesto.data.local.entity.TipoSubcategoria
+import com.pliniopalmer.presupuesto.data.local.entity.TraspasoEntity
 import com.pliniopalmer.presupuesto.data.local.entity.UsuarioEntity
 import com.pliniopalmer.presupuesto.data.local.model.CategoriaConSubcategorias
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +23,7 @@ class PresupuestoRepository(
     private val ingresoDao = database.ingresoDao()
     private val categoriaDao = database.categoriaDao()
     private val gastoDao = database.gastoDao()
+    private val traspasoDao = database.traspasoDao()
 
     // Preferences & Users
     val activeUserIdFlow: Flow<Long?> = userPreferences.activeUserIdFlow
@@ -99,12 +103,14 @@ class PresupuestoRepository(
 
     suspend fun deleteCategoria(categoriaId: Long) {
         categoriaDao.deleteCategoriaById(categoriaId)
+        traspasoDao.deleteTraspasosHuerfanos()
     }
 
-    suspend fun addSubcategoria(categoriaId: Long, nombre: String, presupuesto: Double, mes: String): Long {
+    suspend fun addSubcategoria(categoriaId: Long, nombre: String, presupuesto: Double, mes: String, tipo: TipoSubcategoria): Long {
         val subcategoria = SubcategoriaEntity(
             categoriaId = categoriaId,
-            nombre = nombre
+            nombre = nombre,
+            tipo = tipo
         )
         val subId = categoriaDao.insertSubcategoria(subcategoria)
         
@@ -119,11 +125,15 @@ class PresupuestoRepository(
         return subId
     }
 
-    suspend fun updateSubcategoria(subcategoria: SubcategoriaEntity) {
-        categoriaDao.updateSubcategoria(subcategoria)
+    /** Guarda los datos de la subcategoría y su presupuesto del mes en un solo paso. */
+    suspend fun updateSubcategoria(subcategoria: SubcategoriaEntity, mes: String, presupuesto: Double) {
+        database.withTransaction {
+            categoriaDao.updateSubcategoria(subcategoria)
+            updateSubcategoriaPresupuesto(subcategoria.id, mes, presupuesto)
+        }
     }
     
-    suspend fun updateSubcategoriaPresupuesto(subcategoriaId: Long, mes: String, monto: Double) {
+    private suspend fun updateSubcategoriaPresupuesto(subcategoriaId: Long, mes: String, monto: Double) {
         val existente = categoriaDao.getPresupuestoMensual(subcategoriaId, mes)
         if (existente != null) {
             categoriaDao.updatePresupuestoMensual(existente.copy(monto = monto))
@@ -139,6 +149,18 @@ class PresupuestoRepository(
 
     suspend fun deleteSubcategoria(subcategoriaId: Long) {
         categoriaDao.deleteSubcategoriaById(subcategoriaId)
+        traspasoDao.deleteTraspasosHuerfanos()
+    }
+
+    // Traspasos (un extremo nulo es "Sin asignar")
+    suspend fun addTraspaso(origenId: Long?, destinoId: Long?, monto: Double, mes: String): Long {
+        return traspasoDao.insertTraspaso(
+            TraspasoEntity(origenId = origenId, destinoId = destinoId, monto = monto, mes = mes)
+        )
+    }
+
+    suspend fun deleteTraspaso(traspasoId: Long) {
+        traspasoDao.deleteTraspasoById(traspasoId)
     }
 
     // Gastos

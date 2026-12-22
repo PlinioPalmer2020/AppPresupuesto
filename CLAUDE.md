@@ -33,7 +33,7 @@ Room DAOs (`Flow`) + `UserPreferences` (DataStore) → `PresupuestoRepository` �
 
 ### Data model
 
-`Usuario` → `Ingreso`, and `Usuario` → `CategoriaPrincipal` → `Subcategoria` → `Gasto` / `PresupuestoMensual`. All foreign keys cascade on delete. The app supports several local users; the active one's id lives in DataStore, falling back to the first user.
+`Usuario` → `Ingreso`, and `Usuario` → `CategoriaPrincipal` → `Subcategoria` → `Gasto` / `PresupuestoMensual`. These foreign keys cascade on delete. `Traspaso` moves money between two subcategories; its `origen_id`/`destino_id` are `SET NULL` on delete, and null means "Sin asignar", so deleting one fund leaves the other's balance intact. The app supports several local users; the active one's id lives in DataStore, falling back to the first user.
 
 - DAO inserts use `OnConflictStrategy.REPLACE`. Re-inserting an existing parent row deletes it first and cascades to its children, so use the `update*` methods for edits.
 - User data must survive updates; there is no destructive fallback. When changing an entity, bump the version in `AppDatabase`, add a `Migration` in `Migrations.kt` and register it with `addMigrations`; without one the app crashes on open.
@@ -44,12 +44,14 @@ Room DAOs (`Flow`) + `UserPreferences` (DataStore) → `PresupuestoRepository` �
 
 The calculations are pure companion functions of `MainViewModel` (`calculateCategoriaSummaries`, `calculateDineroRealDisponible`, `fechaParaMes`), covered by `BudgetMathTest`; `uiState` only combines them.
 
+- Accounting identity: income = spent + set aside (`calculateApartado`) + unassigned (`dineroRealDisponible`, shown as "Sin asignar"). Unassigned is the residual, so the identity always holds; a negative value means more was spent or set aside than came in. `CuadreCard` shows it.
+- `SubcategoriaEntity.tipo`: `MENSUAL` budgets repeat every month and leftovers return to unassigned; `FONDO` accumulates (earlier balance + saved + transfers − spent), never inherits, and an exact zero is not an alert. Only funds take part in transfers. Mensuales render with `SubcategoryCard`, funds with `FondoCard`.
 - Budgets are stored per subcategory and month in `PresupuestoMensualEntity`, not on `SubcategoriaEntity`. `mes` is a `"YYYY-MM"` string (`YearMonth.toString()`) and is compared lexicographically.
-- A month with no budget row inherits the most recent earlier month's amount. This is resolved at read time; no row is created. Editing a past month's budget therefore also changes later months that inherit from it.
+- For `MENSUAL`, a month with no budget row inherits the most recent earlier month's amount. This is resolved at read time; no row is created. Editing a past month's budget therefore also changes later months that inherit from it.
 - Expenses and income store `fecha` as epoch millis; month boundaries are computed in the system time zone.
-- `dineroRealDisponible` = all-time income − expenses from every other month − for the real calendar month, `max(presupuesto, gastado)` per subcategory. Budgeted money counts as already committed. It does not depend on the month being viewed.
-- Status is `AGOTADO_O_EXCEDIDO` at `restante <= 0` and `AGOTANDOSE` at 25% or less remaining. Over-budget spending is allowed.
-- Summaries don't carry the budget at subcategory level; it is derived as `restante + gastadoTotal`.
+- `dineroRealDisponible` = all-time income − all expenses − set aside, where set aside is, never below zero per subcategory, what is left of each `MENSUAL` budget in the real calendar month plus each fund's balance over all months, future ones included. It does not depend on the month being viewed.
+- For `MENSUAL`, status is `AGOTADO_O_EXCEDIDO` at `restante <= 0` and `AGOTANDOSE` at 25% or less remaining. Over-budget spending is allowed.
+- The budget at subcategory level is derived as `restante + gastadoTotal`; `asignadoMes` is only the row written for that exact month.
 - `currentMes` is the month being viewed and edited, changed through `MonthSelector` (dashboard and category detail); `mesReal` is the calendar month, refreshed in `MainActivity.onResume`. New budgets, expenses and income go to `currentMes`; outside the real month, `fechaParaMes` picks the same day of that month (or its last day).
 - Despite its name, `AnnualReportState` totals all months with activity, not a single year.
 

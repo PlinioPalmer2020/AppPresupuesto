@@ -7,12 +7,14 @@ import androidx.room.RoomDatabase
 import com.pliniopalmer.presupuesto.data.local.dao.CategoriaDao
 import com.pliniopalmer.presupuesto.data.local.dao.GastoDao
 import com.pliniopalmer.presupuesto.data.local.dao.IngresoDao
+import com.pliniopalmer.presupuesto.data.local.dao.TraspasoDao
 import com.pliniopalmer.presupuesto.data.local.dao.UsuarioDao
 import com.pliniopalmer.presupuesto.data.local.entity.CategoriaPrincipalEntity
 import com.pliniopalmer.presupuesto.data.local.entity.GastoEntity
 import com.pliniopalmer.presupuesto.data.local.entity.IngresoEntity
 import com.pliniopalmer.presupuesto.data.local.entity.PresupuestoMensualEntity
 import com.pliniopalmer.presupuesto.data.local.entity.SubcategoriaEntity
+import com.pliniopalmer.presupuesto.data.local.entity.TraspasoEntity
 import com.pliniopalmer.presupuesto.data.local.entity.UsuarioEntity
 
 @Database(
@@ -22,9 +24,10 @@ import com.pliniopalmer.presupuesto.data.local.entity.UsuarioEntity
         CategoriaPrincipalEntity::class,
         SubcategoriaEntity::class,
         GastoEntity::class,
-        PresupuestoMensualEntity::class
+        PresupuestoMensualEntity::class,
+        TraspasoEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -32,6 +35,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun ingresoDao(): IngresoDao
     abstract fun categoriaDao(): CategoriaDao
     abstract fun gastoDao(): GastoDao
+    abstract fun traspasoDao(): TraspasoDao
 
     companion object {
         @Volatile
@@ -44,7 +48,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "presupuesto_database"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                 INSTANCE = instance
                 instance

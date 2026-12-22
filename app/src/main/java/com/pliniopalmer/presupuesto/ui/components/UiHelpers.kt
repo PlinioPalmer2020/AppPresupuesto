@@ -6,6 +6,7 @@ import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import com.pliniopalmer.presupuesto.ui.model.BudgetStatus
+import java.math.BigDecimal
 import java.text.DecimalFormat
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
@@ -70,6 +71,17 @@ class CurrencyVisualTransformation : VisualTransformation {
         return TransformedText(AnnotatedString(outText), offsetMapping)
     }
 }
+
+/** Deja solo dígitos y un punto con hasta 2 decimales; nulo si lo escrito no es un monto. */
+fun filtrarMonto(texto: String): String? {
+    val filtrado = texto.filter { it.isDigit() || it == '.' }
+    val partes = filtrado.split(".")
+    return filtrado.takeIf { partes.size == 1 || (partes.size == 2 && partes[1].length <= 2) }
+}
+
+/** Monto para un campo editable, sin notación científica ni decimales sobrantes. */
+fun montoATexto(monto: Double): String =
+    if (monto == 0.0) "0" else BigDecimal.valueOf(monto).stripTrailingZeros().toPlainString()
 
 fun formatCurrency(amount: Double): String {
     val formatter = NumberFormat.getCurrencyInstance(Locale.US)

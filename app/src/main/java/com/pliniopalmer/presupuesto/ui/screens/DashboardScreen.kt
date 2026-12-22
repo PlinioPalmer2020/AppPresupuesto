@@ -40,6 +40,7 @@ import com.pliniopalmer.presupuesto.ui.components.AddCategoryDialog
 import com.pliniopalmer.presupuesto.ui.components.AddIncomeBottomSheet
 import com.pliniopalmer.presupuesto.ui.components.CategoryCard
 import com.pliniopalmer.presupuesto.ui.components.CreateUserDialog
+import com.pliniopalmer.presupuesto.ui.components.CuadreCard
 import com.pliniopalmer.presupuesto.ui.components.FinancialSummaryCard
 import com.pliniopalmer.presupuesto.ui.components.IncomeHistoryDialog
 import com.pliniopalmer.presupuesto.ui.components.MonthSelector
@@ -94,7 +95,8 @@ fun DashboardScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(16.dp),
+            // El margen inferior deja libre la última tarjeta bajo el botón flotante
+            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
@@ -129,6 +131,10 @@ fun DashboardScreen(
 
             item {
                 FinancialSummaryCard(overview = uiState.overview)
+            }
+
+            item {
+                CuadreCard(overview = uiState.overview)
             }
 
             item {
@@ -271,7 +277,7 @@ fun DashboardScreen(
             onDismissRequest = { categoryToDelete = null },
             title = { Text("Eliminar Categoría") },
             text = {
-                Text("¿Estás seguro de que deseas eliminar la categoría '${catSummary.categoria.nombre}'? Se eliminarán todas sus subcategorías y gastos asociados.")
+                Text("¿Estás seguro de que deseas eliminar la categoría '${catSummary.categoria.nombre}'? Se eliminarán todas sus subcategorías con sus gastos de todos los meses, y ese dinero volverá a Sin asignar.")
             },
             confirmButton = {
                 TextButton(

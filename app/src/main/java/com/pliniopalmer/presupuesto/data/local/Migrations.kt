@@ -39,3 +39,34 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_subcategorias_categoria_id` ON `subcategorias` (`categoria_id`)")
     }
 }
+
+/**
+ * Versión 3: las subcategorías tienen tipo (las existentes quedan como MENSUAL), solo puede haber
+ * un presupuesto por subcategoría y mes, y se agrega la tabla `traspasos`.
+ */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `subcategorias` ADD COLUMN `tipo` TEXT NOT NULL DEFAULT 'MENSUAL'")
+
+        // De haber duplicados se conserva el más antiguo, que es el que la app mostraba
+        db.execSQL(
+            "DELETE FROM `presupuestos_mensuales` WHERE `id` NOT IN " +
+                "(SELECT MIN(`id`) FROM `presupuestos_mensuales` GROUP BY `subcategoria_id`, `mes`)"
+        )
+        db.execSQL("DROP INDEX IF EXISTS `index_presupuestos_mensuales_subcategoria_id`")
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_presupuestos_mensuales_subcategoria_id_mes` ON `presupuestos_mensuales` (`subcategoria_id`, `mes`)")
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `traspasos` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`origen_id` INTEGER, " +
+                "`destino_id` INTEGER, " +
+                "`monto` REAL NOT NULL, " +
+                "`mes` TEXT NOT NULL, " +
+                "FOREIGN KEY(`origen_id`) REFERENCES `subcategorias`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL , " +
+                "FOREIGN KEY(`destino_id`) REFERENCES `subcategorias`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_traspasos_origen_id` ON `traspasos` (`origen_id`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_traspasos_destino_id` ON `traspasos` (`destino_id`)")
+    }
+}

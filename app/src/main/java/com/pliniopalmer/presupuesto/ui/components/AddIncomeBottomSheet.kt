@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddIncomeBottomSheet(
+    otroMes: String?, // Nombre del mes si no es el mes en curso
     onDismissRequest: () -> Unit,
     onConfirm: (monto: Double, descripcion: String) -> Unit
 ) {
@@ -50,6 +51,13 @@ fun AddIncomeBottomSheet(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
+            otroMes?.let {
+                Text(
+                    text = "Se registrará en $it",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
 

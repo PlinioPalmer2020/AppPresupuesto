@@ -4,6 +4,7 @@ import com.pliniopalmer.presupuesto.data.local.entity.CategoriaPrincipalEntity
 import com.pliniopalmer.presupuesto.data.local.entity.GastoEntity
 import com.pliniopalmer.presupuesto.data.local.entity.SubcategoriaEntity
 import com.pliniopalmer.presupuesto.data.local.entity.UsuarioEntity
+import java.time.YearMonth
 
 enum class BudgetStatus {
     DISPONIBLE,
@@ -44,6 +45,8 @@ data class MainUiState(
     val isLoading: Boolean = true,
     val usuarios: List<UsuarioEntity> = emptyList(),
     val activeUsuario: UsuarioEntity? = null,
+    val mesSeleccionado: YearMonth = YearMonth.now(),
+    val mesReal: YearMonth = YearMonth.now(),
     val overview: FinancialOverview = FinancialOverview(),
     val categorias: List<CategoriaSummary> = emptyList()
 )

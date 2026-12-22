@@ -42,7 +42,9 @@ import com.pliniopalmer.presupuesto.ui.components.CategoryCard
 import com.pliniopalmer.presupuesto.ui.components.CreateUserDialog
 import com.pliniopalmer.presupuesto.ui.components.FinancialSummaryCard
 import com.pliniopalmer.presupuesto.ui.components.IncomeHistoryDialog
+import com.pliniopalmer.presupuesto.ui.components.MonthSelector
 import com.pliniopalmer.presupuesto.ui.components.UserSelectorBar
+import com.pliniopalmer.presupuesto.ui.components.formatMonthString
 import com.pliniopalmer.presupuesto.ui.model.CategoriaSummary
 import com.pliniopalmer.presupuesto.ui.viewmodel.MainViewModel
 
@@ -62,6 +64,7 @@ fun DashboardScreen(
     var categoryToEdit by remember { mutableStateOf<CategoriaPrincipalEntity?>(null) }
     var categoryToDelete by remember { mutableStateOf<CategoriaSummary?>(null) }
     var showCreateUserDialog by remember { mutableStateOf(false) }
+    var showBorrarDatosDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -72,7 +75,8 @@ fun DashboardScreen(
                 onSelectUsuario = { viewModel.selectUsuario(it) },
                 onCreateUsuarioClick = { showCreateUserDialog = true },
                 onManageIncomeClick = { showAddIncomeSheet = true },
-                onReportsClick = onReportsClick
+                onReportsClick = onReportsClick,
+                onBorrarDatosClick = { showBorrarDatosDialog = true }
             )
         },
         floatingActionButton = {
@@ -93,6 +97,16 @@ fun DashboardScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            item {
+                MonthSelector(
+                    mes = uiState.mesSeleccionado,
+                    esMesReal = uiState.mesSeleccionado == uiState.mesReal,
+                    onMesAnterior = viewModel::mesAnterior,
+                    onMesSiguiente = viewModel::mesSiguiente,
+                    onIrAlMesReal = viewModel::irAlMesReal
+                )
+            }
+
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -178,6 +192,7 @@ fun DashboardScreen(
     // Dialogs & BottomSheets
     if (showAddIncomeSheet) {
         AddIncomeBottomSheet(
+            otroMes = uiState.mesSeleccionado.takeIf { it != uiState.mesReal }?.let { formatMonthString(it.toString()) },
             onDismissRequest = { showAddIncomeSheet = false },
             onConfirm = { monto, descripcion ->
                 showAddIncomeSheet = false
@@ -222,6 +237,31 @@ fun DashboardScreen(
             onConfirm = { nombre ->
                 viewModel.createUsuario(nombre)
                 showCreateUserDialog = false
+            }
+        )
+    }
+
+    if (showBorrarDatosDialog) {
+        AlertDialog(
+            onDismissRequest = { showBorrarDatosDialog = false },
+            title = { Text("Borrar todos los datos") },
+            text = {
+                Text("Se eliminarán todos los perfiles con sus ingresos, categorías, presupuestos y gastos, y la app empezará desde cero. Esta acción no se puede deshacer.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showBorrarDatosDialog = false
+                        viewModel.borrarTodosLosDatos()
+                    }
+                ) {
+                    Text("Borrar todo", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBorrarDatosDialog = false }) {
+                    Text("Cancelar")
+                }
             }
         )
     }

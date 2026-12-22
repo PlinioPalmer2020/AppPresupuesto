@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun AddExpenseBottomSheet(
     subcategoriaNombre: String,
+    otroMes: String?, // Nombre del mes si no es el mes en curso
     onDismissRequest: () -> Unit,
     onConfirm: (monto: Double, descripcion: String) -> Unit
 ) {
@@ -51,6 +52,13 @@ fun AddExpenseBottomSheet(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
+            otroMes?.let {
+                Text(
+                    text = "Se registrará en $it",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
 

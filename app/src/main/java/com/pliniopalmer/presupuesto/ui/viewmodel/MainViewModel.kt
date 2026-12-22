@@ -17,14 +17,20 @@ import com.pliniopalmer.presupuesto.ui.model.FinancialOverview
 import com.pliniopalmer.presupuesto.ui.model.MainUiState
 import com.pliniopalmer.presupuesto.ui.model.SubcategoriaSummary
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(
@@ -59,40 +65,29 @@ class MainViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
         
-    val currentMes: StateFlow<java.time.YearMonth> = kotlinx.coroutines.flow.MutableStateFlow(java.time.YearMonth.now())
+    /** Mes del calendario. Se refresca al volver a la app por si cambió mientras estaba abierta. */
+    private val mesReal = MutableStateFlow(YearMonth.now())
+
+    private val _currentMes = MutableStateFlow(mesReal.value)
+
+    /** Mes que se está viendo y editando. */
+    val currentMes: StateFlow<YearMonth> = _currentMes.asStateFlow()
 
     val uiState: StateFlow<MainUiState> = combine(
         usuarios,
         activeUsuario,
         ingresos,
         rawCategorias,
-        currentMes
-    ) { userList, currentUser, incomeList, categoryRelations, mes ->
-        val currentMonthStart = mes.atDay(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val nextMonthStart = mes.plusMonths(1).atDay(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-        
-        val categorySummaries = categoryRelations.map { calculateCategoriaSummary(it, currentMonthStart, nextMonthStart, mes.toString()) }
+        combine(currentMes, mesReal) { seleccionado, real -> seleccionado to real }
+    ) { userList, currentUser, incomeList, categoryRelations, (mes, real) ->
+        val categorySummaries = calculateCategoriaSummaries(categoryRelations, mes)
 
         val totalIngresosAllTime = incomeList.sumOf { it.monto }
         val totalPresupuestadoActual = categorySummaries.sumOf { it.presupuestoTotal }
         val totalGastadoActual = categorySummaries.sumOf { it.gastadoTotal }
-        
-        // Sumar todos los gastos de otros meses (históricos o futuros) que ya salieron del dinero real
-        val gastosOtrosMeses = categoryRelations.flatMap { cat ->
-            cat.subcategoriasConGastos.flatMap { sub ->
-                sub.gastos.filter { it.fecha !in currentMonthStart until nextMonthStart }
-            }
-        }.sumOf { it.monto }
-        
-        // Para el mes en curso, deducimos del "Dinero Real" lo que asignaste como presupuesto o lo que ya gastaste (el que sea mayor)
-        val deduccionEsteMes = categorySummaries.sumOf { catSum ->
-             catSum.subcategorias.sumOf { subSum ->
-                 val presu = subSum.restante + subSum.gastadoTotal
-                 maxOf(presu, subSum.gastadoTotal)
-             }
-        }
-        
-        val dineroRealDisponible = totalIngresosAllTime - gastosOtrosMeses - deduccionEsteMes
+
+        // El dinero real es el de hoy: no depende del mes que se esté viendo
+        val dineroRealDisponible = calculateDineroRealDisponible(totalIngresosAllTime, categoryRelations, real)
 
         val overview = FinancialOverview(
             dineroRealDisponible = dineroRealDisponible,
@@ -105,6 +100,8 @@ class MainViewModel(
             isLoading = false,
             usuarios = userList,
             activeUsuario = currentUser,
+            mesSeleccionado = mes,
+            mesReal = real,
             overview = overview,
             categorias = categorySummaries
         )
@@ -161,6 +158,36 @@ class MainViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), com.pliniopalmer.presupuesto.ui.model.AnnualReportState(isLoading = true))
 
+    fun mesAnterior() {
+        _currentMes.update { it.minusMonths(1) }
+    }
+
+    fun mesSiguiente() {
+        _currentMes.update { it.plusMonths(1) }
+    }
+
+    fun irAlMesReal() {
+        actualizarMesReal()
+        _currentMes.value = mesReal.value
+    }
+
+    /** Si el calendario cambió de mes y se estaba viendo el mes en curso, avanza también la vista. */
+    fun actualizarMesReal() {
+        val anterior = mesReal.value
+        val ahora = YearMonth.now()
+        if (ahora == anterior) return
+        mesReal.value = ahora
+        _currentMes.compareAndSet(anterior, ahora)
+    }
+
+    /** Borra todos los perfiles y sus datos; la app vuelve a la pantalla de bienvenida. */
+    fun borrarTodosLosDatos() {
+        viewModelScope.launch {
+            repository.borrarTodosLosDatos()
+            irAlMesReal()
+        }
+    }
+
     fun createUsuario(nombre: String) {
         viewModelScope.launch {
             repository.createUsuario(nombre.trim())
@@ -173,7 +200,7 @@ class MainViewModel(
         }
     }
 
-    fun addIngreso(monto: Double, descripcion: String, fecha: Long = System.currentTimeMillis()) {
+    fun addIngreso(monto: Double, descripcion: String, fecha: Long = fechaParaMes(currentMes.value)) {
         val user = activeUsuario.value ?: return
         viewModelScope.launch {
             repository.addIngreso(
@@ -221,11 +248,13 @@ class MainViewModel(
     }
 
     fun addSubcategoria(categoriaId: Long, nombre: String, presupuesto: Double) {
+        val mes = currentMes.value.toString()
         viewModelScope.launch {
             repository.addSubcategoria(
                 categoriaId = categoriaId,
                 nombre = nombre.trim(),
-                presupuesto = presupuesto
+                presupuesto = presupuesto,
+                mes = mes
             )
         }
     }
@@ -248,7 +277,7 @@ class MainViewModel(
         }
     }
 
-    fun addGasto(subcategoriaId: Long, monto: Double, descripcion: String, fecha: Long = System.currentTimeMillis()) {
+    fun addGasto(subcategoriaId: Long, monto: Double, descripcion: String, fecha: Long = fechaParaMes(currentMes.value)) {
         viewModelScope.launch {
             repository.addGasto(
                 subcategoriaId = subcategoriaId,
@@ -272,6 +301,49 @@ class MainViewModel(
     }
 
     companion object {
+        /**
+         * Fecha para un movimiento nuevo en [mes]: ahora mismo si es el mes en curso; si no, el
+         * mismo día del mes (o el último, si no existe) a mediodía.
+         */
+        fun fechaParaMes(
+            mes: YearMonth,
+            hoy: LocalDate = LocalDate.now(),
+            zona: ZoneId = ZoneId.systemDefault()
+        ): Long {
+            if (mes == YearMonth.from(hoy)) return System.currentTimeMillis()
+            val dia = minOf(hoy.dayOfMonth, mes.lengthOfMonth())
+            return mes.atDay(dia).atTime(12, 0).atZone(zona).toInstant().toEpochMilli()
+        }
+
+        fun calculateCategoriaSummaries(
+            categorias: List<CategoriaConSubcategorias>,
+            mes: YearMonth,
+            zona: ZoneId = ZoneId.systemDefault()
+        ): List<CategoriaSummary> {
+            val inicio = mes.atDay(1).atStartOfDay(zona).toInstant().toEpochMilli()
+            val fin = mes.plusMonths(1).atDay(1).atStartOfDay(zona).toInstant().toEpochMilli()
+            return categorias.map { calculateCategoriaSummary(it, inicio, fin, mes.toString()) }
+        }
+
+        /**
+         * Ingresos totales menos los gastos de los demás meses, menos lo comprometido en [mesReal]:
+         * por subcategoría, lo presupuestado o lo gastado (el que sea mayor).
+         */
+        fun calculateDineroRealDisponible(
+            totalIngresos: Double,
+            categorias: List<CategoriaConSubcategorias>,
+            mesReal: YearMonth,
+            zona: ZoneId = ZoneId.systemDefault()
+        ): Double {
+            val subcategorias = calculateCategoriaSummaries(categorias, mesReal, zona).flatMap { it.subcategorias }
+            val gastosTotales = categorias.sumOf { cat ->
+                cat.subcategoriasConGastos.sumOf { sub -> sub.gastos.sumOf { it.monto } }
+            }
+            val gastosOtrosMeses = gastosTotales - subcategorias.sumOf { it.gastadoTotal }
+            val comprometido = subcategorias.sumOf { maxOf(it.restante + it.gastadoTotal, it.gastadoTotal) }
+            return totalIngresos - gastosOtrosMeses - comprometido
+        }
+
         fun calculateSubcategoriaSummary(
             subWithGastos: SubcategoriaConGastos,
             currentMonthStart: Long,

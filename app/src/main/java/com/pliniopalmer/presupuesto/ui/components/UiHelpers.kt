@@ -96,3 +96,21 @@ fun getStatusLabel(status: BudgetStatus, restante: Double): String {
         BudgetStatus.AGOTADO_O_EXCEDIDO -> if (restante < 0) "Excedido" else "Agotado"
     }
 }
+
+fun formatMonthString(mes: String): String {
+    try {
+        val parts = mes.split("-")
+        if (parts.size == 2) {
+            val year = parts[0]
+            val monthNames = arrayOf("", "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", 
+                "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre")
+            val monthIndex = parts[1].toInt()
+            if (monthIndex in 1..12) {
+                return "${monthNames[monthIndex]} $year"
+            }
+        }
+    } catch (e: Exception) {
+        // Ignorar y retornar original
+    }
+    return mes
+}

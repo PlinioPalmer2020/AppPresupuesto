@@ -47,8 +47,10 @@ import com.pliniopalmer.presupuesto.data.local.entity.GastoEntity
 import com.pliniopalmer.presupuesto.data.local.entity.SubcategoriaEntity
 import com.pliniopalmer.presupuesto.ui.components.AddExpenseBottomSheet
 import com.pliniopalmer.presupuesto.ui.components.AddSubcategoryBottomSheet
+import com.pliniopalmer.presupuesto.ui.components.MonthSelector
 import com.pliniopalmer.presupuesto.ui.components.SubcategoryCard
 import com.pliniopalmer.presupuesto.ui.components.formatCurrency
+import com.pliniopalmer.presupuesto.ui.components.formatMonthString
 import com.pliniopalmer.presupuesto.ui.components.getStatusColor
 import com.pliniopalmer.presupuesto.ui.components.getStatusLabel
 import com.pliniopalmer.presupuesto.ui.model.SubcategoriaSummary
@@ -121,6 +123,16 @@ fun CategoryDetailScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                item {
+                    MonthSelector(
+                        mes = uiState.mesSeleccionado,
+                        esMesReal = uiState.mesSeleccionado == uiState.mesReal,
+                        onMesAnterior = viewModel::mesAnterior,
+                        onMesSiguiente = viewModel::mesSiguiente,
+                        onIrAlMesReal = viewModel::irAlMesReal
+                    )
+                }
+
                 // Header Category Overview Card
                 item {
                     OutlinedCard(
@@ -292,6 +304,7 @@ fun CategoryDetailScreen(
     subcategoryForExpense?.let { subSummary ->
         AddExpenseBottomSheet(
             subcategoriaNombre = subSummary.subcategoria.nombre,
+            otroMes = uiState.mesSeleccionado.takeIf { it != uiState.mesReal }?.let { formatMonthString(it.toString()) },
             onDismissRequest = { subcategoryForExpense = null },
             onConfirm = { monto, descripcion ->
                 viewModel.addGasto(subSummary.subcategoria.id, monto, descripcion)

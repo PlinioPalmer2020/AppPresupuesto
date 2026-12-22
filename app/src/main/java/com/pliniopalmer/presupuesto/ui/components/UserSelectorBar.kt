@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -42,6 +43,7 @@ fun UserSelectorBar(
     onCreateUsuarioClick: () -> Unit,
     onManageIncomeClick: () -> Unit,
     onReportsClick: () -> Unit,
+    onBorrarDatosClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -116,6 +118,26 @@ fun UserSelectorBar(
                         onClick = {
                             expanded = false
                             onCreateUsuarioClick()
+                        }
+                    )
+
+                    HorizontalDivider()
+
+                    DropdownMenuItem(
+                        text = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Default.DeleteForever,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Borrar todos los datos", color = MaterialTheme.colorScheme.error)
+                            }
+                        },
+                        onClick = {
+                            expanded = false
+                            onBorrarDatosClick()
                         }
                     )
                 }

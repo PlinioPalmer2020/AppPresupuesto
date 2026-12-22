@@ -30,10 +30,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.pliniopalmer.presupuesto.ui.components.formatCurrency
+import com.pliniopalmer.presupuesto.ui.components.formatMonthString
 import com.pliniopalmer.presupuesto.ui.model.MonthlyReport
 import com.pliniopalmer.presupuesto.ui.viewmodel.MainViewModel
-import java.text.NumberFormat
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -43,7 +43,6 @@ fun ReportScreen(
     modifier: Modifier = Modifier
 ) {
     val reportState by viewModel.annualReportState.collectAsState()
-    val formatter = NumberFormat.getCurrencyInstance(Locale.getDefault())
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -93,7 +92,7 @@ fun ReportScreen(
                             Column {
                                 Text("Total Ingresado", style = MaterialTheme.typography.bodyMedium)
                                 Text(
-                                    text = formatter.format(reportState.totalIngresosAnual),
+                                    text = formatCurrency(reportState.totalIngresosAnual),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary
@@ -102,7 +101,7 @@ fun ReportScreen(
                             Column(horizontalAlignment = Alignment.End) {
                                 Text("Total Gastado", style = MaterialTheme.typography.bodyMedium)
                                 Text(
-                                    text = formatter.format(reportState.totalGastadoAnual),
+                                    text = formatCurrency(reportState.totalGastadoAnual),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.error
@@ -128,7 +127,7 @@ fun ReportScreen(
                                 MaterialTheme.colorScheme.error
                             }
                             Text(
-                                text = formatter.format(reportState.balanceAnual),
+                                text = formatCurrency(reportState.balanceAnual),
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = balanceColor
@@ -157,7 +156,7 @@ fun ReportScreen(
                 }
             } else {
                 items(reportState.reportesMensuales) { report ->
-                    MonthlyReportCard(report, formatter)
+                    MonthlyReportCard(report)
                 }
             }
         }
@@ -167,7 +166,6 @@ fun ReportScreen(
 @Composable
 fun MonthlyReportCard(
     report: MonthlyReport,
-    formatter: NumberFormat,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -192,7 +190,7 @@ fun MonthlyReportCard(
             ) {
                 Text("Ingresos:", style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    text = formatter.format(report.totalIngresos),
+                    text = formatCurrency(report.totalIngresos),
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -204,7 +202,7 @@ fun MonthlyReportCard(
             ) {
                 Text("Gastos:", style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    text = formatter.format(report.totalGastado),
+                    text = formatCurrency(report.totalGastado),
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.error
                 )
@@ -216,29 +214,11 @@ fun MonthlyReportCard(
             ) {
                 Text("Balance:", fontWeight = FontWeight.Bold)
                 Text(
-                    text = formatter.format(report.balance),
+                    text = formatCurrency(report.balance),
                     fontWeight = FontWeight.Bold,
                     color = if (report.balance >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                 )
             }
         }
     }
-}
-
-fun formatMonthString(mes: String): String {
-    try {
-        val parts = mes.split("-")
-        if (parts.size == 2) {
-            val year = parts[0]
-            val monthNames = arrayOf("", "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", 
-                "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre")
-            val monthIndex = parts[1].toInt()
-            if (monthIndex in 1..12) {
-                return "${monthNames[monthIndex]} $year"
-            }
-        }
-    } catch (e: Exception) {
-        // Ignorar y retornar original
-    }
-    return mes
 }

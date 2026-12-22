@@ -8,7 +8,9 @@ import com.pliniopalmer.presupuesto.data.local.entity.IngresoEntity
 import com.pliniopalmer.presupuesto.data.local.entity.SubcategoriaEntity
 import com.pliniopalmer.presupuesto.data.local.entity.UsuarioEntity
 import com.pliniopalmer.presupuesto.data.local.model.CategoriaConSubcategorias
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 
 class PresupuestoRepository(
     private val database: AppDatabase,
@@ -40,6 +42,14 @@ class PresupuestoRepository(
 
     suspend fun deleteUsuario(usuario: UsuarioEntity) {
         usuarioDao.deleteUsuario(usuario)
+    }
+
+    /** Borra todos los datos de todos los perfiles y deja la app como recién instalada. */
+    suspend fun borrarTodosLosDatos() {
+        withContext(Dispatchers.IO) {
+            database.clearAllTables()
+        }
+        userPreferences.clearActiveUserId()
     }
 
     // Ingresos
@@ -91,15 +101,14 @@ class PresupuestoRepository(
         categoriaDao.deleteCategoriaById(categoriaId)
     }
 
-    suspend fun addSubcategoria(categoriaId: Long, nombre: String, presupuesto: Double): Long {
+    suspend fun addSubcategoria(categoriaId: Long, nombre: String, presupuesto: Double, mes: String): Long {
         val subcategoria = SubcategoriaEntity(
             categoriaId = categoriaId,
             nombre = nombre
         )
         val subId = categoriaDao.insertSubcategoria(subcategoria)
         
-        // Asignar presupuesto para el mes actual inmediatamente
-        val mes = java.time.YearMonth.now().toString()
+        // Asignar de inmediato el presupuesto al mes indicado
         val presupuestoEntity = com.pliniopalmer.presupuesto.data.local.entity.PresupuestoMensualEntity(
             subcategoriaId = subId,
             mes = mes,

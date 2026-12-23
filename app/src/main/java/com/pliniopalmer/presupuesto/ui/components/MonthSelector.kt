@@ -27,28 +27,50 @@ fun MonthSelector(
     onIrAlMesReal: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    PeriodSelector(
+        texto = formatMonthString(mes.toString()),
+        unidad = "mes",
+        esActual = esMesReal,
+        onAnterior = onMesAnterior,
+        onSiguiente = onMesSiguiente,
+        onIrAlActual = onIrAlMesReal,
+        modifier = modifier
+    )
+}
+
+/** Flechas para cambiar de período; [unidad] ("mes" o "año") completa los textos. */
+@Composable
+fun PeriodSelector(
+    texto: String,
+    unidad: String,
+    esActual: Boolean,
+    onAnterior: () -> Unit,
+    onSiguiente: () -> Unit,
+    onIrAlActual: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onClick = onMesAnterior) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Mes anterior")
+        IconButton(onClick = onAnterior) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "${unidad.replaceFirstChar { it.uppercase() }} anterior")
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                text = formatMonthString(mes.toString()),
+                text = texto,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
-            if (!esMesReal) {
-                TextButton(onClick = onIrAlMesReal) {
-                    Text("Volver al mes actual")
+            if (!esActual) {
+                TextButton(onClick = onIrAlActual) {
+                    Text("Volver al $unidad actual")
                 }
             }
         }
-        IconButton(onClick = onMesSiguiente) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Mes siguiente")
+        IconButton(onClick = onSiguiente) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "${unidad.replaceFirstChar { it.uppercase() }} siguiente")
         }
     }
 }

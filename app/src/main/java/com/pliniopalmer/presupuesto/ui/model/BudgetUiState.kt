@@ -17,7 +17,7 @@ enum class BudgetStatus {
 /**
  * [totalIngresos] + [ahorroInicial] =
  * [gastadoHistorico] + [totalPrestado] + [totalApartado] + [dineroRealDisponible] ("Sin asignar").
- * Esos seis son de hoy; [totalPresupuestado] y [totalGastado] son del mes que se está viendo, sin
+ * Esos seis y [totalAhorros] son de hoy; [totalPresupuestado] y [totalGastado] son del mes que se está viendo, sin
  * contar los ahorros.
  */
 data class FinancialOverview(
@@ -29,11 +29,17 @@ data class FinancialOverview(
     /** Préstamos nuevos, sin descontar los pagos: esos ya cuentan como ingresos. */
     val totalPrestado: Double = 0.0,
     val totalApartado: Double = 0.0,
+    /** La parte de [totalApartado] que está en los ahorros. */
+    val totalAhorros: Double = 0.0,
     val totalPresupuestado: Double = 0.0,
     val totalGastado: Double = 0.0
 ) {
     val totalPresupuestoDisponible: Double
         get() = totalPresupuestado - totalGastado
+
+    /** Todo el dinero que se tiene hoy, sin contar lo que deben otras personas. */
+    val dineroTotal: Double
+        get() = dineroRealDisponible + totalApartado
 }
 
 /** Traspaso visto desde uno de sus fondos: [monto] es negativo si el dinero salió de él. */

@@ -28,7 +28,7 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 Room DAOs (`Flow`) + `UserPreferences` (DataStore) → `PresupuestoRepository` → `MainViewModel` → Compose screens.
 
 - There is no DI framework: `MainActivity` builds the database, preferences and repository by hand and passes them through `MainViewModelFactory`.
-- A single `MainViewModel` is shared by all screens. It exposes `uiState` (dashboard and category detail), `ahorrosState`, `prestamosState` and `annualReportState` (reports). Writes are fire-and-forget; the UI updates when Room re-emits.
+- A single `MainViewModel` is shared by all screens. It exposes `uiState` (dashboard and category detail), `ahorrosState`, `prestamosState` and `estadisticasState` (statistics, `ReportScreen`). Writes are fire-and-forget; the UI updates when Room re-emits.
 - Navigation is a `NavHost` with string routes in `PresupuestoApp` (`MainActivity.kt`). It starts at `initial_setup` when no users exist, otherwise at `dashboard`.
 
 ### Data model
@@ -59,8 +59,18 @@ The calculations are pure companion functions of `MainViewModel` (`calculateCate
 - For `MENSUAL`, status is `AGOTADO_O_EXCEDIDO` at `restante <= 0` and `AGOTANDOSE` at 25% or less remaining. Over-budget spending is allowed.
 - The budget at subcategory level is derived as `restante + gastadoTotal`; `asignadoMes` is only the row written for that exact month.
 - `currentMes` is the month being viewed and edited, changed through `MonthSelector` (dashboard and category detail); `mesReal` is the calendar month, refreshed in `MainActivity.onResume`. New budgets, expenses and income go to `currentMes`; outside the real month, `fechaParaMes` picks the same day of that month (or its last day).
-- The savings category is left out of the dashboard's monthly budget totals. Reports list lent money apart from expenses and subtract it from the balance.
-- Despite its name, `AnnualReportState` totals all months with activity, not a single year.
+- The savings category is left out of the dashboard's monthly budget totals.
+
+### Statistics
+
+Pure functions too (`calculateEstadisticas`, `calculateProyeccionMes`, `calculateProyeccionAnio`), covered by `EstadisticasTest`. They take `hoy` as a parameter.
+
+- `PeriodoEstadisticas` is a month or its whole year, independent of `currentMes`.
+- What is left in a period = income − expenses − new loans. Money moved to savings is not subtracted, only reported (`ahorrado`).
+- "Tu dinero hoy" (`FinancialOverview.dineroTotal`) = unassigned + set aside. What others owe is shown apart.
+- Month projection: a `MENSUAL` with two or more expenses is extrapolated at its daily pace, one with a single expense (rent) counts as is, and one with none counts its budget. Funds, income and loans count only what is recorded. Nothing is projected before day 7.
+- Year projection: closed months + current month + the closed months' average for each month left.
+- A period in progress is compared with the previous one only up to the same date.
 
 ## Build notes
 

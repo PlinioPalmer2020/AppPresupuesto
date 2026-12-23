@@ -149,7 +149,7 @@ fun UserSelectorBar(
                 ) {
                     Icon(
                         imageVector = androidx.compose.material.icons.Icons.Default.Assessment,
-                        contentDescription = "Reportes",
+                        contentDescription = "Estadísticas",
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }

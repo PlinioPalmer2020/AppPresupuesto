@@ -20,11 +20,17 @@ import com.pliniopalmer.presupuesto.ui.model.AhorroSummary
 import com.pliniopalmer.presupuesto.ui.model.AhorrosState
 import com.pliniopalmer.presupuesto.ui.model.BudgetStatus
 import com.pliniopalmer.presupuesto.ui.model.CategoriaSummary
+import com.pliniopalmer.presupuesto.ui.model.EstadisticasState
 import com.pliniopalmer.presupuesto.ui.model.FinancialOverview
+import com.pliniopalmer.presupuesto.ui.model.GastoPorCategoria
+import com.pliniopalmer.presupuesto.ui.model.GastoPorSubcategoria
 import com.pliniopalmer.presupuesto.ui.model.MainUiState
+import com.pliniopalmer.presupuesto.ui.model.MomentoPeriodo
 import com.pliniopalmer.presupuesto.ui.model.MovimientoAhorro
+import com.pliniopalmer.presupuesto.ui.model.PeriodoEstadisticas
 import com.pliniopalmer.presupuesto.ui.model.PersonaSummary
 import com.pliniopalmer.presupuesto.ui.model.PrestamosState
+import com.pliniopalmer.presupuesto.ui.model.ResumenMes
 import com.pliniopalmer.presupuesto.ui.model.SubcategoriaSummary
 import com.pliniopalmer.presupuesto.ui.model.TraspasoItem
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -92,8 +98,9 @@ class MainViewModel(
         .map { PrestamosState(calculatePersonas(it)) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PrestamosState())
 
-    /** Mes del calendario. Se refresca al volver a la app por si cambió mientras estaba abierta. */
-    private val mesReal = MutableStateFlow(YearMonth.now())
+    /** Día y mes del calendario. Se refrescan al volver a la app por si cambiaron mientras estaba abierta. */
+    private val hoy = MutableStateFlow(LocalDate.now())
+    private val mesReal = MutableStateFlow(YearMonth.from(hoy.value))
 
     private val _currentMes = MutableStateFlow(mesReal.value)
 
@@ -128,6 +135,7 @@ class MainViewModel(
             totalPrestado = totalPrestado,
             gastadoHistorico = calculateGastadoHistorico(categoryRelations),
             totalApartado = calculateApartado(categoryRelations, real),
+            totalAhorros = calculateTotalAhorros(categoryRelations),
             totalPresupuestado = totalPresupuestadoActual,
             totalGastado = totalGastadoActual
         )
@@ -143,68 +151,34 @@ class MainViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MainUiState(isLoading = true))
     
-    val annualReportState: StateFlow<com.pliniopalmer.presupuesto.ui.model.AnnualReportState> = combine(
+    private val _periodoEstadisticas = MutableStateFlow(PeriodoEstadisticas(mesReal.value))
+
+    val estadisticasState: StateFlow<EstadisticasState> = combine(
         ingresos,
         rawCategorias,
-        rawPersonas
-    ) { incomeList, categoryRelations, personas ->
-        val mesesConMovimientos = mutableSetOf<String>()
-        val gastosPorMes = mutableMapOf<String, Double>()
-        val ingresosPorMes = mutableMapOf<String, Double>()
-        
-        incomeList.forEach { ingreso ->
-            val mes = java.time.Instant.ofEpochMilli(ingreso.fecha)
-                .atZone(java.time.ZoneId.systemDefault())
-                .let { java.time.YearMonth.from(it).toString() }
-            mesesConMovimientos.add(mes)
-            ingresosPorMes[mes] = (ingresosPorMes[mes] ?: 0.0) + ingreso.monto
-        }
-        
-        categoryRelations.forEach { cat ->
-            cat.subcategoriasConGastos.forEach { sub ->
-                sub.gastos.forEach { gasto ->
-                    val mes = java.time.Instant.ofEpochMilli(gasto.fecha)
-                        .atZone(java.time.ZoneId.systemDefault())
-                        .let { java.time.YearMonth.from(it).toString() }
-                    mesesConMovimientos.add(mes)
-                    gastosPorMes[mes] = (gastosPorMes[mes] ?: 0.0) + gasto.monto
-                }
-            }
-        }
-        
-        val prestadoPorMes = mutableMapOf<String, Double>()
-        prestamosNuevos(personas).forEach { prestamo ->
-            val mes = mesDe(prestamo.fecha).toString()
-            mesesConMovimientos.add(mes)
-            prestadoPorMes[mes] = (prestadoPorMes[mes] ?: 0.0) + prestamo.monto
-        }
+        rawPersonas,
+        _periodoEstadisticas,
+        hoy
+    ) { incomeList, categoryRelations, personas, periodo, dia ->
+        calculateEstadisticas(incomeList, categoryRelations, personas, periodo, dia)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), EstadisticasState(isLoading = true))
 
-        val reportes = mesesConMovimientos.sortedDescending().map { mes ->
-            val ingresos = ingresosPorMes[mes] ?: 0.0
-            val gastos = gastosPorMes[mes] ?: 0.0
-            val prestado = prestadoPorMes[mes] ?: 0.0
-            com.pliniopalmer.presupuesto.ui.model.MonthlyReport(
-                mes = mes,
-                totalIngresos = ingresos,
-                totalGastado = gastos,
-                totalPrestado = prestado,
-                balance = ingresos - gastos - prestado
-            )
-        }
-        
-        val totalIngresos = reportes.sumOf { it.totalIngresos }
-        val totalGastado = reportes.sumOf { it.totalGastado }
-        val totalPrestado = reportes.sumOf { it.totalPrestado }
-        
-        com.pliniopalmer.presupuesto.ui.model.AnnualReportState(
-            isLoading = false,
-            reportesMensuales = reportes,
-            totalIngresosAnual = totalIngresos,
-            totalGastadoAnual = totalGastado,
-            totalPrestadoAnual = totalPrestado,
-            balanceAnual = totalIngresos - totalGastado - totalPrestado
-        )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), com.pliniopalmer.presupuesto.ui.model.AnnualReportState(isLoading = true))
+    fun verEstadisticasPorAnio(esAnual: Boolean) {
+        _periodoEstadisticas.update { it.copy(esAnual = esAnual) }
+    }
+
+    fun moverPeriodoEstadisticas(pasos: Long) {
+        _periodoEstadisticas.update { it.mover(pasos) }
+    }
+
+    fun irAlPeriodoActual() {
+        actualizarMesReal()
+        _periodoEstadisticas.update { it.copy(mes = mesReal.value) }
+    }
+
+    fun verEstadisticasDelMes(mes: YearMonth) {
+        _periodoEstadisticas.value = PeriodoEstadisticas(mes)
+    }
 
     fun mesAnterior() {
         _currentMes.update { it.minusMonths(1) }
@@ -221,11 +195,13 @@ class MainViewModel(
 
     /** Si el calendario cambió de mes y se estaba viendo el mes en curso, avanza también la vista. */
     fun actualizarMesReal() {
+        hoy.value = LocalDate.now()
         val anterior = mesReal.value
-        val ahora = YearMonth.now()
+        val ahora = YearMonth.from(hoy.value)
         if (ahora == anterior) return
         mesReal.value = ahora
         _currentMes.compareAndSet(anterior, ahora)
+        _periodoEstadisticas.update { if (it.mes == anterior) it.copy(mes = ahora) else it }
     }
 
     /** Borra todos los perfiles y sus datos; la app vuelve a la pantalla de bienvenida. */
@@ -233,6 +209,7 @@ class MainViewModel(
         viewModelScope.launch {
             repository.borrarTodosLosDatos()
             irAlMesReal()
+            _periodoEstadisticas.value = PeriodoEstadisticas(mesReal.value)
         }
     }
 
@@ -532,6 +509,206 @@ class MainViewModel(
                         )
                     )
                 }
+        }
+
+        /** La parte de [calculateApartado] que está en los ahorros. */
+        fun calculateTotalAhorros(categorias: List<CategoriaConSubcategorias>): Double =
+            calculateAhorros(categorias).sumOf { it.saldo.coerceAtLeast(0.0) }
+
+        /** Antes de este día del mes hay muy pocos gastos para estimar cómo cerrará. */
+        private const val PRIMER_DIA_CON_PROYECCION = 7
+
+        fun calculateEstadisticas(
+            ingresos: List<IngresoEntity>,
+            categorias: List<CategoriaConSubcategorias>,
+            personas: List<PersonaConMovimientos>,
+            periodo: PeriodoEstadisticas,
+            hoy: LocalDate,
+            zona: ZoneId = ZoneId.systemDefault()
+        ): EstadisticasState {
+            val mesReal = YearMonth.from(hoy)
+            val meses = resumenesPorMes(ingresos, categorias, personas, zona)
+            val delPeriodo = meses.filter { it.mes in periodo.desde..periodo.hasta }
+            val momento = when {
+                periodo.hasta < mesReal -> MomentoPeriodo.CERRADO
+                periodo.desde > mesReal -> MomentoPeriodo.FUTURO
+                else -> MomentoPeriodo.EN_CURSO
+            }
+
+            return EstadisticasState(
+                periodo = periodo,
+                momento = momento,
+                ingresos = delPeriodo.sumOf { it.ingresos },
+                gastado = delPeriodo.sumOf { it.gastado },
+                prestado = delPeriodo.sumOf { it.prestado },
+                balance = redondear(delPeriodo.sumOf { it.balance }),
+                ahorrado = calculateAhorradoEn(categorias, periodo),
+                proyeccion = when {
+                    momento != MomentoPeriodo.EN_CURSO -> null
+                    periodo.esAnual -> calculateProyeccionAnio(ingresos, categorias, personas, hoy, zona)
+                    else -> calculateProyeccionMes(ingresos, categorias, personas, hoy, zona)
+                },
+                dineroAlCierre = if (momento == MomentoPeriodo.CERRADO) {
+                    redondear(
+                        calculateAhorroInicial(categorias) +
+                            meses.filter { it.mes <= periodo.hasta }.sumOf { it.balance }
+                    )
+                } else null,
+                categorias = calculateGastoPorCategoria(categorias, periodo, hoy, zona),
+                meses = if (periodo.esAnual) delPeriodo.sortedByDescending { it.mes } else emptyList()
+            )
+        }
+
+        /** Los meses con ingresos, gastos o préstamos nuevos. */
+        private fun resumenesPorMes(
+            ingresos: List<IngresoEntity>,
+            categorias: List<CategoriaConSubcategorias>,
+            personas: List<PersonaConMovimientos>,
+            zona: ZoneId
+        ): List<ResumenMes> {
+            fun sumar(movimientos: List<Pair<Long, Double>>): Map<YearMonth, Double> =
+                movimientos.groupBy({ mesDe(it.first, zona) }, { it.second }).mapValues { it.value.sum() }
+
+            val ingresado = sumar(ingresos.map { it.fecha to it.monto })
+            val gastado = sumar(
+                categorias.flatMap { it.subcategoriasConGastos }.flatMap { it.gastos }.map { it.fecha to it.monto }
+            )
+            val prestado = sumar(prestamosNuevos(personas).map { it.fecha to it.monto })
+            return (ingresado.keys + gastado.keys + prestado.keys).map { mes ->
+                ResumenMes(mes, ingresado[mes] ?: 0.0, gastado[mes] ?: 0.0, prestado[mes] ?: 0.0)
+            }
+        }
+
+        /** Mover dinero de un ahorro a otro suma y resta lo mismo, así que no cuenta. */
+        private fun calculateAhorradoEn(
+            categorias: List<CategoriaConSubcategorias>,
+            periodo: PeriodoEstadisticas
+        ): Double {
+            val meses = periodo.desde.toString()..periodo.hasta.toString()
+            return redondear(
+                categorias.filter { it.categoria.esAhorros }
+                    .flatMap { it.subcategoriasConGastos }
+                    .sumOf { sub ->
+                        sub.traspasosEntrantes.filter { it.mes in meses }.sumOf { it.monto } -
+                            sub.traspasosSalientes.filter { it.mes in meses }.sumOf { it.monto }
+                    }
+            )
+        }
+
+        private fun calculateGastoPorCategoria(
+            categorias: List<CategoriaConSubcategorias>,
+            periodo: PeriodoEstadisticas,
+            hoy: LocalDate,
+            zona: ZoneId
+        ): List<GastoPorCategoria> {
+            fun gastadoEntre(gastos: List<GastoEntity>, desde: LocalDate, hasta: LocalDate) = gastos.filter {
+                Instant.ofEpochMilli(it.fecha).atZone(zona).toLocalDate() in desde..hasta
+            }.sumOf { it.monto }
+
+            val inicio = periodo.desde.atDay(1)
+            val fin = periodo.hasta.atEndOfMonth()
+            val anterior = periodo.mover(-1)
+            // Un período a medias se compara con el anterior hasta la misma fecha, no completo
+            val enCurso = hoy in inicio..fin
+            val corte = if (enCurso) hoy else fin
+            val corteAnterior = when {
+                !enCurso -> anterior.hasta.atEndOfMonth()
+                periodo.esAnual -> hoy.minusYears(1)
+                else -> hoy.minusMonths(1)
+            }
+            fun gastadoAntes(gastos: List<GastoEntity>) = gastadoEntre(gastos, anterior.desde.atDay(1), corteAnterior)
+
+            val todos = categorias.flatMap { it.subcategoriasConGastos }.flatMap { it.gastos }
+            val total = gastadoEntre(todos, inicio, fin)
+            val hayAnterior = gastadoAntes(todos) > 0
+
+            val excedidos = if (periodo.esAnual) emptyMap() else {
+                calculateCategoriaSummaries(categorias, periodo.mes, zona)
+                    .flatMap { it.subcategorias }
+                    .associate { it.subcategoria.id to (-it.restante).coerceAtLeast(0.0) }
+            }
+
+            return categorias.mapNotNull { cat ->
+                val gastos = cat.subcategoriasConGastos.flatMap { it.gastos }
+                val monto = gastadoEntre(gastos, inicio, fin)
+                if (monto <= 0) return@mapNotNull null
+                GastoPorCategoria(
+                    id = cat.categoria.id,
+                    nombre = cat.categoria.nombre,
+                    monto = monto,
+                    proporcion = (monto / total).toFloat(),
+                    diferencia = if (hayAnterior) {
+                        redondear(gastadoEntre(gastos, inicio, corte) - gastadoAntes(gastos))
+                    } else null,
+                    subcategorias = cat.subcategoriasConGastos.map { sub ->
+                        GastoPorSubcategoria(
+                            id = sub.subcategoria.id,
+                            nombre = sub.subcategoria.nombre,
+                            monto = gastadoEntre(sub.gastos, inicio, fin),
+                            excedido = excedidos[sub.subcategoria.id] ?: 0.0
+                        )
+                    }.filter { it.monto > 0 }.sortedByDescending { it.monto }
+                )
+            }.sortedByDescending { it.monto }
+        }
+
+        /**
+         * Con cuánto cerraría el mes de [hoy]. Solo se proyectan al ritmo actual las mensuales con
+         * varios gastos: un gasto único (la renta) no se repite, y a una mensual sin gastos
+         * probablemente le falta pagarse, así que cuenta su presupuesto. De los fondos, los
+         * ingresos y los préstamos se toma solo lo registrado.
+         */
+        fun calculateProyeccionMes(
+            ingresos: List<IngresoEntity>,
+            categorias: List<CategoriaConSubcategorias>,
+            personas: List<PersonaConMovimientos>,
+            hoy: LocalDate,
+            zona: ZoneId = ZoneId.systemDefault()
+        ): Double? {
+            if (hoy.dayOfMonth < PRIMER_DIA_CON_PROYECCION) return null
+            val mes = YearMonth.from(hoy)
+            val finDeHoy = hoy.plusDays(1).atStartOfDay(zona).toInstant().toEpochMilli()
+
+            val gastoEstimado = calculateCategoriaSummaries(categorias, mes, zona)
+                .flatMap { it.subcategorias }
+                .sumOf { sub ->
+                    val hastaHoy = sub.gastos.filter { it.fecha < finDeHoy }
+                    val estimado = when {
+                        sub.esFondo || hastaHoy.size == 1 -> 0.0
+                        hastaHoy.isEmpty() -> sub.restante + sub.gastadoTotal
+                        else -> hastaHoy.sumOf { it.monto } / hoy.dayOfMonth * mes.lengthOfMonth()
+                    }
+                    maxOf(estimado, sub.gastadoTotal)
+                }
+            val registrado = resumenesPorMes(ingresos, categorias, personas, zona).find { it.mes == mes }
+            return redondear((registrado?.ingresos ?: 0.0) - (registrado?.prestado ?: 0.0) - gastoEstimado)
+        }
+
+        /**
+         * Con cuánto cerraría el año de [hoy]: los meses cerrados, el mes en curso y, por cada mes
+         * que falta, el promedio de los cerrados. Nulo si aún no hay ninguno con qué estimar.
+         */
+        fun calculateProyeccionAnio(
+            ingresos: List<IngresoEntity>,
+            categorias: List<CategoriaConSubcategorias>,
+            personas: List<PersonaConMovimientos>,
+            hoy: LocalDate,
+            zona: ZoneId = ZoneId.systemDefault()
+        ): Double? {
+            val mes = YearMonth.from(hoy)
+            val meses = resumenesPorMes(ingresos, categorias, personas, zona)
+            val cerrados = meses.filter { it.mes.year == mes.year && it.mes < mes }
+            val faltan = 12 - mes.monthValue
+            if (cerrados.isEmpty() && faltan > 0) return null
+
+            val balanceCerrados = cerrados.sumOf { it.balance }
+            val balanceDelMes = calculateProyeccionMes(ingresos, categorias, personas, hoy, zona)
+                ?: meses.find { it.mes == mes }?.balance
+                ?: 0.0
+            // Los meses anteriores a empezar a usar la app no cuentan para el promedio
+            val primero = maxOf(mes.withMonth(1), meses.minOfOrNull { it.mes } ?: mes)
+            val promedio = if (faltan > 0) balanceCerrados / (mes.monthValue - primero.monthValue) else 0.0
+            return redondear(balanceCerrados + balanceDelMes + promedio * faltan)
         }
 
         private fun nombresDe(categorias: List<CategoriaConSubcategorias>): Map<Long, String> =

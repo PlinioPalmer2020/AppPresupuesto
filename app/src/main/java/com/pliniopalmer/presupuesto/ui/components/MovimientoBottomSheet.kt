@@ -1,16 +1,13 @@
 package com.pliniopalmer.presupuesto.ui.components
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material3.Button
@@ -20,14 +17,12 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,7 +70,6 @@ fun MovimientoBottomSheet(
     antiguoInicial: Boolean? = null,
     fechaInicial: LocalDate = LocalDate.now()
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var nombre by remember { mutableStateOf("") }
     var montoTexto by remember { mutableStateOf("") }
     var motivo by remember { mutableStateOf("") }
@@ -85,116 +79,106 @@ fun MovimientoBottomSheet(
     var montoError by remember { mutableStateOf<String?>(null) }
     var motivoError by remember { mutableStateOf<String?>(null) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismissRequest,
-        sheetState = sheetState
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 16.dp)
-        ) {
-            Text(
-                text = titulo,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
+    FormularioBottomSheet(onDismissRequest = onDismissRequest) {
+        Text(
+            text = titulo,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold
+        )
 
-            Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
-            if (pedirNombre) {
-                OutlinedTextField(
-                    value = nombre,
-                    onValueChange = {
-                        nombre = it
-                        nombreError = null
-                    },
-                    label = { Text("Nombre de la Persona") },
-                    isError = nombreError != null,
-                    supportingText = nombreError?.let { { Text(it) } },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-
-            CampoMonto(
-                texto = montoTexto,
-                etiqueta = "Monto ($)",
-                error = montoError,
-                onTextoChange = {
-                    montoTexto = it
-                    montoError = null
-                }
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
+        if (pedirNombre) {
             OutlinedTextField(
-                value = motivo,
+                value = nombre,
                 onValueChange = {
-                    motivo = it
-                    motivoError = null
+                    nombre = it
+                    nombreError = null
                 },
-                label = { Text(if (motivoObligatorio) "Motivo" else "Motivo (opcional)") },
-                isError = motivoError != null,
-                supportingText = motivoError?.let { { Text(it) } },
+                label = { Text("Nombre de la Persona") },
+                isError = nombreError != null,
+                supportingText = nombreError?.let { { Text(it) } },
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                 modifier = Modifier.fillMaxWidth()
             )
-
             Spacer(modifier = Modifier.height(12.dp))
-
-            CampoFecha(fecha = fecha, onFechaChange = { fecha = it })
-
-            if (antiguoInicial != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .toggleable(value = esAntiguo, role = Role.Checkbox, onValueChange = { esAntiguo = it })
-                        .padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Checkbox(checked = esAntiguo, onCheckedChange = null)
-                    Text(text = "Registro antiguo", modifier = Modifier.padding(start = 12.dp))
-                }
-            } else {
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-
-            Text(
-                text = efecto(esAntiguo),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            Button(
-                onClick = {
-                    val monto = montoTexto.toDoubleOrNull()
-                    if (pedirNombre && nombre.isBlank()) nombreError = "El nombre es obligatorio"
-                    if (monto == null || monto <= 0) {
-                        montoError = "Ingresa un monto válido mayor a $0"
-                    } else if (montoMaximo != null && monto > montoMaximo) {
-                        montoError = errorMaximo
-                    }
-                    if (motivoObligatorio && motivo.isBlank()) motivoError = "El motivo es obligatorio"
-
-                    if (monto != null && nombreError == null && montoError == null && motivoError == null) {
-                        onConfirm(NuevoMovimiento(nombre.trim(), monto, motivo.trim(), fechaEnMillis(fecha), esAntiguo))
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(textoBoton)
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
         }
+
+        CampoMonto(
+            texto = montoTexto,
+            etiqueta = "Monto ($)",
+            error = montoError,
+            onTextoChange = {
+                montoTexto = it
+                montoError = null
+            }
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        OutlinedTextField(
+            value = motivo,
+            onValueChange = {
+                motivo = it
+                motivoError = null
+            },
+            label = { Text(if (motivoObligatorio) "Motivo" else "Motivo (opcional)") },
+            isError = motivoError != null,
+            supportingText = motivoError?.let { { Text(it) } },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        CampoFecha(fecha = fecha, onFechaChange = { fecha = it })
+
+        if (antiguoInicial != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(value = esAntiguo, role = Role.Checkbox, onValueChange = { esAntiguo = it })
+                    .padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(checked = esAntiguo, onCheckedChange = null)
+                Text(text = "Registro antiguo", modifier = Modifier.padding(start = 12.dp))
+            }
+        } else {
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
+        Text(
+            text = efecto(esAntiguo),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        Button(
+            onClick = {
+                val monto = montoTexto.toDoubleOrNull()
+                if (pedirNombre && nombre.isBlank()) nombreError = "El nombre es obligatorio"
+                if (monto == null || monto <= 0) {
+                    montoError = "Ingresa un monto válido mayor a $0"
+                } else if (montoMaximo != null && monto > montoMaximo) {
+                    montoError = errorMaximo
+                }
+                if (motivoObligatorio && motivo.isBlank()) motivoError = "El motivo es obligatorio"
+
+                if (monto != null && nombreError == null && montoError == null && motivoError == null) {
+                    onConfirm(NuevoMovimiento(nombre.trim(), monto, motivo.trim(), fechaEnMillis(fecha), esAntiguo))
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(textoBoton)
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
     }
 }
 

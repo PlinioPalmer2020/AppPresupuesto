@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -36,7 +38,7 @@ fun AddCategoryDialog(
         onDismissRequest = onDismissRequest,
         title = { Text(if (isEditing) "Editar Categoría" else "Nueva Categoría Principal") },
         text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 Text("Ingresa el nombre de la categoría principal (ej. Universidad, Luz, Entretenimiento):")
                 Spacer(modifier = Modifier.height(12.dp))
                 OutlinedTextField(

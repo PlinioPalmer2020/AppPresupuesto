@@ -20,6 +20,13 @@ interface CategoriaDao {
     @Update
     suspend fun updateCategoria(categoria: CategoriaPrincipalEntity)
 
+    /** La categoría marcada como de ahorros o, si no hay, una que ya se llame así. */
+    @Query(
+        "SELECT * FROM categorias_principales WHERE usuario_id = :usuarioId " +
+            "AND (es_ahorros = 1 OR LOWER(TRIM(nombre)) IN ('ahorros', 'ahorro')) ORDER BY es_ahorros DESC, id LIMIT 1"
+    )
+    suspend fun getCategoriaAhorros(usuarioId: Long): CategoriaPrincipalEntity?
+
     @Delete
     suspend fun deleteCategoria(categoria: CategoriaPrincipalEntity)
 

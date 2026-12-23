@@ -6,16 +6,25 @@ import androidx.lifecycle.viewModelScope
 import com.pliniopalmer.presupuesto.data.local.entity.CategoriaPrincipalEntity
 import com.pliniopalmer.presupuesto.data.local.entity.GastoEntity
 import com.pliniopalmer.presupuesto.data.local.entity.IngresoEntity
+import com.pliniopalmer.presupuesto.data.local.entity.MovimientoPrestamoEntity
+import com.pliniopalmer.presupuesto.data.local.entity.PersonaEntity
 import com.pliniopalmer.presupuesto.data.local.entity.SubcategoriaEntity
+import com.pliniopalmer.presupuesto.data.local.entity.TipoMovimientoPrestamo
 import com.pliniopalmer.presupuesto.data.local.entity.TipoSubcategoria
 import com.pliniopalmer.presupuesto.data.local.entity.UsuarioEntity
 import com.pliniopalmer.presupuesto.data.local.model.CategoriaConSubcategorias
+import com.pliniopalmer.presupuesto.data.local.model.PersonaConMovimientos
 import com.pliniopalmer.presupuesto.data.local.model.SubcategoriaConGastos
 import com.pliniopalmer.presupuesto.data.repository.PresupuestoRepository
+import com.pliniopalmer.presupuesto.ui.model.AhorroSummary
+import com.pliniopalmer.presupuesto.ui.model.AhorrosState
 import com.pliniopalmer.presupuesto.ui.model.BudgetStatus
 import com.pliniopalmer.presupuesto.ui.model.CategoriaSummary
 import com.pliniopalmer.presupuesto.ui.model.FinancialOverview
 import com.pliniopalmer.presupuesto.ui.model.MainUiState
+import com.pliniopalmer.presupuesto.ui.model.MovimientoAhorro
+import com.pliniopalmer.presupuesto.ui.model.PersonaSummary
+import com.pliniopalmer.presupuesto.ui.model.PrestamosState
 import com.pliniopalmer.presupuesto.ui.model.SubcategoriaSummary
 import com.pliniopalmer.presupuesto.ui.model.TraspasoItem
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -30,6 +39,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -67,6 +77,21 @@ class MainViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
         
+    private val rawPersonas: StateFlow<List<PersonaConMovimientos>> = activeUsuario
+        .flatMapLatest { user ->
+            if (user == null) flowOf(emptyList())
+            else repository.getPersonasConMovimientosFlow(user.id)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val ahorrosState: StateFlow<AhorrosState> = rawCategorias
+        .map { AhorrosState(calculateAhorros(it)) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AhorrosState())
+
+    val prestamosState: StateFlow<PrestamosState> = rawPersonas
+        .map { PrestamosState(calculatePersonas(it)) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PrestamosState())
+
     /** Mes del calendario. Se refresca al volver a la app por si cambió mientras estaba abierta. */
     private val mesReal = MutableStateFlow(YearMonth.now())
 
@@ -80,20 +105,27 @@ class MainViewModel(
         activeUsuario,
         ingresos,
         rawCategorias,
-        combine(currentMes, mesReal) { seleccionado, real -> seleccionado to real }
-    ) { userList, currentUser, incomeList, categoryRelations, (mes, real) ->
+        combine(currentMes, mesReal, rawPersonas) { seleccionado, real, personas -> Triple(seleccionado, real, personas) }
+    ) { userList, currentUser, incomeList, categoryRelations, (mes, real, personas) ->
         val categorySummaries = calculateCategoriaSummaries(categoryRelations, mes)
 
         val totalIngresosAllTime = incomeList.sumOf { it.monto }
-        val totalPresupuestadoActual = categorySummaries.sumOf { it.presupuestoTotal }
-        val totalGastadoActual = categorySummaries.sumOf { it.gastadoTotal }
+        // Los ahorros no son presupuesto del mes: uno grande lo inflaría sin significar nada
+        val categoriasDelMes = categorySummaries.filterNot { it.categoria.esAhorros }
+        val totalPresupuestadoActual = categoriasDelMes.sumOf { it.presupuestoTotal }
+        val totalGastadoActual = categoriasDelMes.sumOf { it.gastadoTotal }
+        val totalPrestado = calculatePrestado(personas)
 
         // El dinero real es el de hoy: no depende del mes que se esté viendo
-        val dineroRealDisponible = calculateDineroRealDisponible(totalIngresosAllTime, categoryRelations, real)
+        val dineroRealDisponible = calculateDineroRealDisponible(
+            totalIngresosAllTime, categoryRelations, real, totalPrestado = totalPrestado
+        )
 
         val overview = FinancialOverview(
             dineroRealDisponible = dineroRealDisponible,
             totalIngresos = totalIngresosAllTime,
+            ahorroInicial = calculateAhorroInicial(categoryRelations),
+            totalPrestado = totalPrestado,
             gastadoHistorico = calculateGastadoHistorico(categoryRelations),
             totalApartado = calculateApartado(categoryRelations, real),
             totalPresupuestado = totalPresupuestadoActual,
@@ -113,8 +145,9 @@ class MainViewModel(
     
     val annualReportState: StateFlow<com.pliniopalmer.presupuesto.ui.model.AnnualReportState> = combine(
         ingresos,
-        rawCategorias
-    ) { incomeList, categoryRelations ->
+        rawCategorias,
+        rawPersonas
+    ) { incomeList, categoryRelations, personas ->
         val mesesConMovimientos = mutableSetOf<String>()
         val gastosPorMes = mutableMapOf<String, Double>()
         val ingresosPorMes = mutableMapOf<String, Double>()
@@ -139,26 +172,37 @@ class MainViewModel(
             }
         }
         
+        val prestadoPorMes = mutableMapOf<String, Double>()
+        prestamosNuevos(personas).forEach { prestamo ->
+            val mes = mesDe(prestamo.fecha).toString()
+            mesesConMovimientos.add(mes)
+            prestadoPorMes[mes] = (prestadoPorMes[mes] ?: 0.0) + prestamo.monto
+        }
+
         val reportes = mesesConMovimientos.sortedDescending().map { mes ->
             val ingresos = ingresosPorMes[mes] ?: 0.0
             val gastos = gastosPorMes[mes] ?: 0.0
+            val prestado = prestadoPorMes[mes] ?: 0.0
             com.pliniopalmer.presupuesto.ui.model.MonthlyReport(
                 mes = mes,
                 totalIngresos = ingresos,
                 totalGastado = gastos,
-                balance = ingresos - gastos
+                totalPrestado = prestado,
+                balance = ingresos - gastos - prestado
             )
         }
         
         val totalIngresos = reportes.sumOf { it.totalIngresos }
         val totalGastado = reportes.sumOf { it.totalGastado }
+        val totalPrestado = reportes.sumOf { it.totalPrestado }
         
         com.pliniopalmer.presupuesto.ui.model.AnnualReportState(
             isLoading = false,
             reportesMensuales = reportes,
             totalIngresosAnual = totalIngresos,
             totalGastadoAnual = totalGastado,
-            balanceAnual = totalIngresos - totalGastado
+            totalPrestadoAnual = totalPrestado,
+            balanceAnual = totalIngresos - totalGastado - totalPrestado
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), com.pliniopalmer.presupuesto.ui.model.AnnualReportState(isLoading = true))
 
@@ -279,6 +323,70 @@ class MainViewModel(
         }
     }
 
+    fun addAhorro(nombre: String, saldoInicial: Double) {
+        val user = activeUsuario.value ?: return
+        viewModelScope.launch {
+            repository.addAhorro(user.id, nombre.trim(), saldoInicial)
+        }
+    }
+
+    fun updateAhorro(ahorro: SubcategoriaEntity) {
+        viewModelScope.launch {
+            repository.updateAhorro(ahorro)
+        }
+    }
+
+    /** Pasa dinero de "Sin asignar" a un ahorro. */
+    fun ahorrar(ahorroId: Long, monto: Double, descripcion: String, fecha: Long) {
+        viewModelScope.launch {
+            repository.addTraspaso(null, ahorroId, monto, mesDe(fecha).toString(), descripcion.trim().ifEmpty { null }, fecha)
+        }
+    }
+
+    /** Devuelve dinero de un ahorro a "Sin asignar". */
+    fun retirarAhorro(ahorroId: Long, monto: Double, descripcion: String, fecha: Long) {
+        viewModelScope.launch {
+            repository.addTraspaso(ahorroId, null, monto, mesDe(fecha).toString(), descripcion.trim().ifEmpty { null }, fecha)
+        }
+    }
+
+    fun addPersona(nombre: String, monto: Double, descripcion: String, fecha: Long, esAntiguo: Boolean) {
+        val user = activeUsuario.value ?: return
+        viewModelScope.launch {
+            repository.addPersona(user.id, nombre.trim(), monto, descripcion.trim(), fecha, esAntiguo)
+        }
+    }
+
+    fun updatePersona(persona: PersonaEntity) {
+        viewModelScope.launch {
+            repository.updatePersona(persona)
+        }
+    }
+
+    fun deletePersona(personaId: Long) {
+        viewModelScope.launch {
+            repository.deletePersona(personaId)
+        }
+    }
+
+    fun addPrestamo(personaId: Long, monto: Double, descripcion: String, fecha: Long, esAntiguo: Boolean) {
+        viewModelScope.launch {
+            repository.addPrestamo(personaId, monto, descripcion.trim(), fecha, esAntiguo)
+        }
+    }
+
+    fun addPago(persona: PersonaEntity, monto: Double, descripcion: String, fecha: Long, esAntiguo: Boolean) {
+        viewModelScope.launch {
+            repository.addPago(persona, monto, descripcion.trim(), fecha, esAntiguo)
+        }
+    }
+
+    fun deleteMovimientoPrestamo(movimiento: MovimientoPrestamoEntity) {
+        viewModelScope.launch {
+            repository.deleteMovimientoPrestamo(movimiento)
+        }
+    }
+
     fun deleteTraspaso(traspasoId: Long) {
         viewModelScope.launch {
             repository.deleteTraspaso(traspasoId)
@@ -329,6 +437,9 @@ class MainViewModel(
             return mes.atDay(dia).atTime(12, 0).atZone(zona).toInstant().toEpochMilli()
         }
 
+        fun mesDe(fecha: Long, zona: ZoneId = ZoneId.systemDefault()): YearMonth =
+            YearMonth.from(Instant.ofEpochMilli(fecha).atZone(zona))
+
         fun calculateCategoriaSummaries(
             categorias: List<CategoriaConSubcategorias>,
             mes: YearMonth,
@@ -336,8 +447,7 @@ class MainViewModel(
         ): List<CategoriaSummary> {
             val inicio = mes.atDay(1).atStartOfDay(zona).toInstant().toEpochMilli()
             val fin = mes.plusMonths(1).atDay(1).atStartOfDay(zona).toInstant().toEpochMilli()
-            val nombres = categorias.flatMap { it.subcategoriasConGastos }
-                .associate { it.subcategoria.id to it.subcategoria.nombre }
+            val nombres = nombresDe(categorias)
             return categorias.map { calculateCategoriaSummary(it, inicio, fin, mes.toString(), nombres) }
         }
 
@@ -358,14 +468,105 @@ class MainViewModel(
                 cat.subcategoriasConGastos.sumOf { sub -> sub.gastos.sumOf { it.monto } }
             }
 
-        /** "Sin asignar": lo que queda de los ingresos tras restar todo lo gastado y lo apartado. */
+        /** Lo que los fondos ya tenían al registrarlos: está en lo apartado, pero no en los ingresos. */
+        fun calculateAhorroInicial(categorias: List<CategoriaConSubcategorias>): Double =
+            categorias.sumOf { cat ->
+                cat.subcategoriasConGastos.map { it.subcategoria }
+                    .filter { it.tipo == TipoSubcategoria.FONDO }
+                    .sumOf { it.saldoInicial }
+            }
+
+        /** Préstamos que salieron de "Sin asignar"; los antiguos solo cuentan para la deuda. */
+        private fun prestamosNuevos(personas: List<PersonaConMovimientos>) =
+            personas.flatMap { it.movimientos }
+                .filter { it.tipo == TipoMovimientoPrestamo.PRESTAMO && !it.esAntiguo }
+
+        fun calculatePrestado(personas: List<PersonaConMovimientos>): Double =
+            prestamosNuevos(personas).sumOf { it.monto }
+
+        fun calculatePersonas(personas: List<PersonaConMovimientos>): List<PersonaSummary> =
+            personas.map { rel ->
+                PersonaSummary(
+                    persona = rel.persona,
+                    deuda = redondear(
+                        rel.movimientos.sumOf { if (it.tipo == TipoMovimientoPrestamo.PRESTAMO) it.monto else -it.monto }
+                    ),
+                    movimientos = rel.movimientos.sortedWith(
+                        compareByDescending<MovimientoPrestamoEntity> { it.fecha }.thenByDescending { it.id }
+                    )
+                )
+            }
+
+        /** Los fondos de la categoría de ahorros, con su saldo total y todos sus movimientos. */
+        fun calculateAhorros(
+            categorias: List<CategoriaConSubcategorias>,
+            zona: ZoneId = ZoneId.systemDefault()
+        ): List<AhorroSummary> {
+            val nombres = nombresDe(categorias)
+            return categorias.filter { it.categoria.esAhorros }
+                .flatMap { it.subcategoriasConGastos }
+                .filter { it.subcategoria.tipo == TipoSubcategoria.FONDO }
+                .map { sub ->
+                    val traspasos = traspasosDe(sub, nombres)
+                    val movimientos = traspasos.map { item ->
+                        val traspaso = item.traspaso
+                        MovimientoAhorro(
+                            titulo = traspaso.descripcion ?: when {
+                                traspaso.origenId == null -> "Ahorrado"
+                                traspaso.destinoId == null -> "Retirado"
+                                else -> item.descripcion
+                            },
+                            mes = traspaso.mes,
+                            fecha = traspaso.fecha,
+                            monto = item.monto,
+                            traspaso = traspaso
+                        )
+                    } + sub.gastos.map {
+                        MovimientoAhorro(it.descripcion, mesDe(it.fecha, zona).toString(), it.fecha, -it.monto, gasto = it)
+                    }
+                    AhorroSummary(
+                        subcategoria = sub.subcategoria,
+                        saldo = saldoTotalDe(sub, traspasos),
+                        movimientos = movimientos.sortedWith(
+                            compareByDescending<MovimientoAhorro> { it.mes }.thenByDescending { it.fecha ?: 0L }
+                        )
+                    )
+                }
+        }
+
+        private fun nombresDe(categorias: List<CategoriaConSubcategorias>): Map<Long, String> =
+            categorias.flatMap { it.subcategoriasConGastos }
+                .associate { it.subcategoria.id to it.subcategoria.nombre }
+
+        private fun traspasosDe(sub: SubcategoriaConGastos, nombres: Map<Long, String>): List<TraspasoItem> {
+            fun nombreDe(id: Long?) = id?.let { nombres[it] } ?: "Sin asignar"
+            return sub.traspasosEntrantes.map {
+                TraspasoItem(it, "Desde ${nombreDe(it.origenId)}", it.monto)
+            } + sub.traspasosSalientes.map {
+                TraspasoItem(it, "Hacia ${nombreDe(it.destinoId)}", -it.monto)
+            }
+        }
+
+        private fun saldoTotalDe(sub: SubcategoriaConGastos, traspasos: List<TraspasoItem>): Double = redondear(
+            sub.subcategoria.saldoInicial +
+                sub.presupuestos.sumOf { it.monto } +
+                traspasos.sumOf { it.monto } -
+                sub.gastos.sumOf { it.monto }
+        )
+
+        /**
+         * "Sin asignar": lo que queda de los ingresos y del ahorro inicial tras restar todo lo
+         * gastado, lo prestado y lo apartado.
+         */
         fun calculateDineroRealDisponible(
             totalIngresos: Double,
             categorias: List<CategoriaConSubcategorias>,
             mesReal: YearMonth,
-            zona: ZoneId = ZoneId.systemDefault()
+            zona: ZoneId = ZoneId.systemDefault(),
+            totalPrestado: Double = 0.0
         ): Double = redondear(
-            totalIngresos - calculateGastadoHistorico(categorias) - calculateApartado(categorias, mesReal, zona)
+            totalIngresos + calculateAhorroInicial(categorias) - calculateGastadoHistorico(categorias) -
+                totalPrestado - calculateApartado(categorias, mesReal, zona)
         )
 
         /** Redondea a centavos para que un saldo en cero sea exactamente cero. */
@@ -397,24 +598,16 @@ class MainViewModel(
                 ?: 0.0
 
             // Como fondo solo cuenta lo guardado de forma explícita: nada se hereda
-            fun nombreDe(id: Long?) = id?.let { nombres[it] } ?: "Sin asignar"
-            val traspasos = subWithGastos.traspasosEntrantes.map {
-                TraspasoItem(it, "Desde ${nombreDe(it.origenId)}", it.monto)
-            } + subWithGastos.traspasosSalientes.map {
-                TraspasoItem(it, "Hacia ${nombreDe(it.destinoId)}", -it.monto)
-            }
+            val traspasos = traspasosDe(subWithGastos, nombres)
             val traspasosDelMes = traspasos.filter { it.traspaso.mes == mesActual }
             val asignadoMes = subWithGastos.presupuestos.find { it.mes == mesActual }?.monto ?: 0.0
             val saldoAnterior = redondear(
-                subWithGastos.presupuestos.filter { it.mes < mesActual }.sumOf { it.monto } +
+                sub.saldoInicial +
+                    subWithGastos.presupuestos.filter { it.mes < mesActual }.sumOf { it.monto } +
                     traspasos.filter { it.traspaso.mes < mesActual }.sumOf { it.monto } -
                     subWithGastos.gastos.filter { it.fecha < currentMonthStart }.sumOf { it.monto }
             )
-            val saldoTotal = redondear(
-                subWithGastos.presupuestos.sumOf { it.monto } +
-                    traspasos.sumOf { it.monto } -
-                    subWithGastos.gastos.sumOf { it.monto }
-            )
+            val saldoTotal = saldoTotalDe(subWithGastos, traspasos)
 
             val presupuesto = if (esFondo) {
                 saldoAnterior + asignadoMes + traspasosDelMes.sumOf { it.monto }

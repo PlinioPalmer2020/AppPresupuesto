@@ -24,5 +24,8 @@ data class CategoriaPrincipalEntity(
     @ColumnInfo(name = "usuario_id")
     val usuarioId: Long,
     val nombre: String,
-    val icono: String? = null
+    val icono: String? = null,
+    /** Categoría que agrupa los ahorros; se crea con el primero. Todos sus fondos son ahorros. */
+    @ColumnInfo(name = "es_ahorros", defaultValue = "0")
+    val esAhorros: Boolean = false
 )

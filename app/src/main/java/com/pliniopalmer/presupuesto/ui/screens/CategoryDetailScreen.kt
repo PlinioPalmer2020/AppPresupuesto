@@ -47,9 +47,11 @@ import com.pliniopalmer.presupuesto.data.local.entity.GastoEntity
 import com.pliniopalmer.presupuesto.data.local.entity.TraspasoEntity
 import com.pliniopalmer.presupuesto.ui.components.AddExpenseBottomSheet
 import com.pliniopalmer.presupuesto.ui.components.AddSubcategoryBottomSheet
+import com.pliniopalmer.presupuesto.ui.components.AhorroBottomSheet
 import com.pliniopalmer.presupuesto.ui.components.FondoCard
 import com.pliniopalmer.presupuesto.ui.components.MonthSelector
 import com.pliniopalmer.presupuesto.ui.components.MoveMoneyBottomSheet
+import com.pliniopalmer.presupuesto.ui.components.MovimientoBottomSheet
 import com.pliniopalmer.presupuesto.ui.components.SubcategoryCard
 import com.pliniopalmer.presupuesto.ui.components.formatCurrency
 import com.pliniopalmer.presupuesto.ui.components.formatMonthString
@@ -57,6 +59,7 @@ import com.pliniopalmer.presupuesto.ui.components.getStatusColor
 import com.pliniopalmer.presupuesto.ui.components.getStatusLabel
 import com.pliniopalmer.presupuesto.ui.model.SubcategoriaSummary
 import com.pliniopalmer.presupuesto.ui.viewmodel.MainViewModel
+import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,11 +72,14 @@ fun CategoryDetailScreen(
     val uiState by viewModel.uiState.collectAsState()
     val categorySummary = uiState.categorias.find { it.categoria.id == categoriaId }
 
+    val esAhorros = categorySummary?.categoria?.esAhorros == true
+
     var showAddSubcategorySheet by remember { mutableStateOf(false) }
     var subcategoryToEdit by remember { mutableStateOf<SubcategoriaSummary?>(null) }
     var subcategoryForExpense by remember { mutableStateOf<SubcategoriaSummary?>(null) }
     var subcategoryToDelete by remember { mutableStateOf<SubcategoriaSummary?>(null) }
     var fondoParaMover by remember { mutableStateOf<SubcategoriaSummary?>(null) }
+    var ahorroParaAhorrar by remember { mutableStateOf<SubcategoriaSummary?>(null) }
     var traspasoToDelete by remember { mutableStateOf<TraspasoEntity?>(null) }
     var expenseToDelete by remember { mutableStateOf<GastoEntity?>(null) }
 
@@ -102,7 +108,7 @@ fun CategoryDetailScreen(
                         showAddSubcategorySheet = true
                     },
                     icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                    text = { Text("Nueva Subcategoría") }
+                    text = { Text(if (esAhorros) "Nuevo Ahorro" else "Nueva Subcategoría") }
                 )
             }
         }
@@ -159,7 +165,7 @@ fun CategoryDetailScreen(
                             ) {
                                 Column {
                                     Text(
-                                        text = "Presupuesto Total",
+                                        text = if (esAhorros) "Total Ahorrado" else "Presupuesto Total",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -250,7 +256,11 @@ fun CategoryDetailScreen(
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
-                                    text = "Crea subcategorías (ej. UNAPEC, ITLA) para asignarles parte de tu dinero sin asignar.",
+                                    text = if (esAhorros) {
+                                        "Crea un ahorro con lo que ya tienes guardado o empezando de cero."
+                                    } else {
+                                        "Crea subcategorías (ej. UNAPEC, ITLA) para asignarles parte de tu dinero sin asignar."
+                                    },
                                     style = MaterialTheme.typography.bodyMedium,
                                     textAlign = TextAlign.Center,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -271,7 +281,8 @@ fun CategoryDetailScreen(
                                 },
                                 onDeleteClick = { subcategoryToDelete = subSummary },
                                 onDeleteExpenseClick = { expenseToDelete = it },
-                                onDeleteTraspasoClick = { traspasoToDelete = it }
+                                onDeleteTraspasoClick = { traspasoToDelete = it },
+                                onAhorrarClick = if (esAhorros) ({ ahorroParaAhorrar = subSummary }) else null
                             )
                         } else SubcategoryCard(
                             summary = subSummary,
@@ -296,7 +307,26 @@ fun CategoryDetailScreen(
     }
 
     // Dialogs & BottomSheets
-    if (showAddSubcategorySheet) {
+    val subcategoriaEnEdicion = subcategoryToEdit
+    // Una mensual que ya estaba en la categoría de ahorros se sigue editando como mensual
+    if (showAddSubcategorySheet && esAhorros && subcategoriaEnEdicion?.esFondo != false) {
+        AhorroBottomSheet(
+            ahorroToEdit = subcategoriaEnEdicion?.subcategoria,
+            onDismissRequest = {
+                showAddSubcategorySheet = false
+                subcategoryToEdit = null
+            },
+            onConfirm = { nombre, saldoInicial ->
+                if (subcategoriaEnEdicion != null) {
+                    viewModel.updateAhorro(subcategoriaEnEdicion.subcategoria.copy(nombre = nombre, saldoInicial = saldoInicial))
+                } else {
+                    viewModel.addAhorro(nombre, saldoInicial)
+                }
+                showAddSubcategorySheet = false
+                subcategoryToEdit = null
+            }
+        )
+    } else if (showAddSubcategorySheet) {
         AddSubcategoryBottomSheet(
             dineroRealDisponible = uiState.overview.dineroRealDisponible,
             subcategoriaToEdit = subcategoryToEdit,
@@ -325,6 +355,23 @@ fun CategoryDetailScreen(
             onConfirm = { monto, descripcion ->
                 viewModel.addGasto(subSummary.subcategoria.id, monto, descripcion)
                 subcategoryForExpense = null
+            }
+        )
+    }
+
+    ahorroParaAhorrar?.let { ahorro ->
+        val hoy = LocalDate.now()
+        MovimientoBottomSheet(
+            titulo = "Ahorrar en ${ahorro.subcategoria.nombre}",
+            textoBoton = "Ahorrar",
+            efecto = { "Se aparta de tu dinero sin asignar." },
+            // Se propone el mes que se está viendo, salvo que sea futuro
+            fechaInicial = uiState.mesSeleccionado.takeIf { it < uiState.mesReal }
+                ?.let { it.atDay(minOf(hoy.dayOfMonth, it.lengthOfMonth())) } ?: hoy,
+            onDismissRequest = { ahorroParaAhorrar = null },
+            onConfirm = {
+                viewModel.ahorrar(ahorro.subcategoria.id, it.monto, it.descripcion, it.fecha)
+                ahorroParaAhorrar = null
             }
         )
     }
@@ -373,7 +420,7 @@ fun CategoryDetailScreen(
             onDismissRequest = { subcategoryToDelete = null },
             title = { Text("Eliminar Subcategoría") },
             text = {
-                Text("¿Deseas eliminar la subcategoría '${subSummary.subcategoria.nombre}'? Se eliminarán también sus gastos de todos los meses, y tanto lo apartado como lo gastado volverá a Sin asignar.")
+                Text("¿Deseas eliminar la subcategoría '${subSummary.subcategoria.nombre}'? Se eliminarán también sus gastos de todos los meses, y tanto lo apartado como lo gastado volverá a Sin asignar." + if (subSummary.subcategoria.saldoInicial != 0.0) " El saldo inicial desaparece y lo retirado se descuenta de Sin asignar." else "")
             },
             confirmButton = {
                 TextButton(

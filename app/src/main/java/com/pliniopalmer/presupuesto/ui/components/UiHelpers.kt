@@ -10,6 +10,8 @@ import java.math.BigDecimal
 import java.text.DecimalFormat
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 
@@ -92,6 +94,11 @@ fun formatDate(timestamp: Long): String {
     val formatter = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
     return formatter.format(Date(timestamp))
 }
+
+/** Momento para guardar un movimiento del día [fecha]: ahora si es hoy; si no, a mediodía. */
+fun fechaEnMillis(fecha: LocalDate): Long =
+    if (fecha == LocalDate.now()) System.currentTimeMillis()
+    else fecha.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
 fun getStatusColor(status: BudgetStatus): Color {
     return when (status) {

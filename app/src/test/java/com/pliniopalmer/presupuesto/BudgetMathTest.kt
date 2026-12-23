@@ -2,11 +2,15 @@ package com.pliniopalmer.presupuesto
 
 import com.pliniopalmer.presupuesto.data.local.entity.CategoriaPrincipalEntity
 import com.pliniopalmer.presupuesto.data.local.entity.GastoEntity
+import com.pliniopalmer.presupuesto.data.local.entity.MovimientoPrestamoEntity
+import com.pliniopalmer.presupuesto.data.local.entity.PersonaEntity
 import com.pliniopalmer.presupuesto.data.local.entity.PresupuestoMensualEntity
 import com.pliniopalmer.presupuesto.data.local.entity.SubcategoriaEntity
+import com.pliniopalmer.presupuesto.data.local.entity.TipoMovimientoPrestamo
 import com.pliniopalmer.presupuesto.data.local.entity.TipoSubcategoria
 import com.pliniopalmer.presupuesto.data.local.entity.TraspasoEntity
 import com.pliniopalmer.presupuesto.data.local.model.CategoriaConSubcategorias
+import com.pliniopalmer.presupuesto.data.local.model.PersonaConMovimientos
 import com.pliniopalmer.presupuesto.data.local.model.SubcategoriaConGastos
 import com.pliniopalmer.presupuesto.ui.model.BudgetStatus
 import com.pliniopalmer.presupuesto.ui.model.SubcategoriaSummary
@@ -198,6 +202,114 @@ class BudgetMathTest {
         assertEquals("Desde Sub 1", resumenDestino.traspasos.single().descripcion)
         // Solo lo devuelto aumenta "Sin asignar"
         assertEquals(920.0, sinAsignar(1000.0, marzo, origen, destino), 0.0)
+    }
+
+    private fun ahorro(inicial: Double, vararg gastos: Pair<Long, Double>) =
+        fondo(1, emptyMap(), *gastos).let { it.copy(subcategoria = it.subcategoria.copy(saldoInicial = inicial)) }
+
+    private fun deposito(monto: Double, mes: YearMonth = marzo) =
+        TraspasoEntity(origenId = null, destinoId = 1, monto = monto, mes = mes.toString())
+
+    private fun retiro(monto: Double, mes: YearMonth = marzo) =
+        TraspasoEntity(origenId = 1, destinoId = null, monto = monto, mes = mes.toString())
+
+    @Test
+    fun elSaldoInicialDeUnAhorroNoAfectaSinAsignar() {
+        val sub = ahorro(50000.0)
+
+        for (mes in listOf(marzo.minusMonths(1), marzo, marzo.plusMonths(1))) {
+            assertEquals(1000.0, sinAsignar(1000.0, mes, sub), 0.0)
+            assertEquals(50000.0, resumen(sub, mes).restante, 0.0)
+        }
+        assertEquals(50000.0, resumen(sub, marzo).movible, 0.0)
+    }
+
+    @Test
+    fun ahorrarBajaSinAsignarYRetirarLoSube() {
+        val conDeposito = ahorro(5000.0).copy(traspasosEntrantes = listOf(deposito(300.0)))
+        assertEquals(700.0, sinAsignar(1000.0, marzo, conDeposito), 0.0)
+        assertEquals(5300.0, resumen(conDeposito, marzo).saldoTotal, 0.0)
+
+        // Retira lo depositado y además 200 del saldo viejo
+        val conRetiro = conDeposito.copy(traspasosSalientes = listOf(retiro(500.0)))
+        assertEquals(1200.0, sinAsignar(1000.0, marzo, conRetiro), 0.0)
+        assertEquals(4800.0, resumen(conRetiro, marzo).saldoTotal, 0.0)
+    }
+
+    @Test
+    fun gastarDesdeUnAhorroNoTocaSinAsignar() {
+        val sub = ahorro(5000.0, fecha(marzo) to 2000.0)
+
+        assertEquals(1000.0, sinAsignar(1000.0, marzo, sub), 0.0)
+        assertEquals(3000.0, resumen(sub, marzo).restante, 0.0)
+    }
+
+    @Test
+    fun elModuloDeAhorrosMuestraTodosLosMeses() {
+        val sub = ahorro(100.0, fecha(marzo) to 10.0).copy(
+            traspasosEntrantes = listOf(deposito(50.0, marzo.minusMonths(1)).copy(descripcion = "Bono")),
+            traspasosSalientes = listOf(retiro(20.0, marzo.plusMonths(1)))
+        )
+        val normales = categorias(sub)
+        val ahorros = normales.map { it.copy(categoria = it.categoria.copy(esAhorros = true)) }
+        val summary = MainViewModel.calculateAhorros(ahorros, zona).single()
+
+        assertEquals(120.0, summary.saldo, 0.0)
+        assertEquals(listOf("Retirado", "Gasto", "Bono"), summary.movimientos.map { it.titulo })
+        assertEquals(listOf(-20.0, -10.0, 50.0), summary.movimientos.map { it.monto })
+        assertEquals(0, MainViewModel.calculateAhorros(normales, zona).size)
+    }
+
+    private fun movimiento(tipo: TipoMovimientoPrestamo, monto: Double, antiguo: Boolean = false) =
+        MovimientoPrestamoEntity(
+            personaId = 1, tipo = tipo, monto = monto, descripcion = "", fecha = fecha(marzo), esAntiguo = antiguo
+        )
+
+    /** Deuda y "Sin asignar" con 1000 de otros ingresos; cada pago nuevo es también un ingreso. */
+    private fun prestamos(vararg movimientos: MovimientoPrestamoEntity): Pair<Double, Double> {
+        val personas = listOf(PersonaConMovimientos(PersonaEntity(id = 1, usuarioId = 1, nombre = "Juan"), movimientos.toList()))
+        val pagos = movimientos.filter { it.tipo == TipoMovimientoPrestamo.PAGO && !it.esAntiguo }.sumOf { it.monto }
+        return MainViewModel.calculatePersonas(personas).single().deuda to MainViewModel.calculateDineroRealDisponible(
+            1000.0 + pagos, emptyList(), marzo, zona, MainViewModel.calculatePrestado(personas)
+        )
+    }
+
+    @Test
+    fun soloLosPrestamosNuevosSalenDeSinAsignar() {
+        val viejo = movimiento(TipoMovimientoPrestamo.PRESTAMO, 5000.0, antiguo = true)
+        val nuevo = movimiento(TipoMovimientoPrestamo.PRESTAMO, 300.0)
+
+        assertEquals(5000.0 to 1000.0, prestamos(viejo))
+        assertEquals(5300.0 to 700.0, prestamos(viejo, nuevo))
+    }
+
+    @Test
+    fun losPagosBajanLaDeudaYEntranComoIngreso() {
+        val nuevo = movimiento(TipoMovimientoPrestamo.PRESTAMO, 300.0)
+        val viejo = movimiento(TipoMovimientoPrestamo.PRESTAMO, 300.0, antiguo = true)
+        val pago = movimiento(TipoMovimientoPrestamo.PAGO, 300.0)
+
+        // Prestar y cobrar deja todo como estaba; cobrar algo antiguo es dinero que entra
+        assertEquals(0.0 to 1000.0, prestamos(nuevo, pago))
+        assertEquals(0.0 to 1300.0, prestamos(viejo, pago))
+        assertEquals(0.0 to 1000.0, prestamos(viejo, pago.copy(esAntiguo = true)))
+    }
+
+    @Test
+    fun laIdentidadContableCuadra() {
+        val ahorro = ahorro(5000.0, fecha(marzo) to 100.0).copy(traspasosSalientes = listOf(retiro(4000.0)))
+        val mensual = sub(2, mapOf(marzo to 200.0), fecha(marzo) to 250.0)
+        val categorias = categorias(ahorro, mensual)
+        val prestado = 400.0
+        val sinAsignar = MainViewModel.calculateDineroRealDisponible(1000.0, categorias, marzo, zona, prestado)
+
+        assertEquals(4350.0, sinAsignar, 0.0)
+        assertEquals(
+            1000.0 + MainViewModel.calculateAhorroInicial(categorias),
+            MainViewModel.calculateGastadoHistorico(categorias) + prestado +
+                MainViewModel.calculateApartado(categorias, marzo, zona) + sinAsignar,
+            0.0
+        )
     }
 
     @Test

@@ -70,3 +70,41 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_traspasos_destino_id` ON `traspasos` (`destino_id`)")
     }
 }
+
+/**
+ * Versión 4: ahorros (categoría marcada, saldo inicial, y motivo y fecha en los traspasos) y
+ * préstamos a personas.
+ */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `categorias_principales` ADD COLUMN `es_ahorros` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `subcategorias` ADD COLUMN `saldo_inicial` REAL NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `traspasos` ADD COLUMN `descripcion` TEXT")
+        db.execSQL("ALTER TABLE `traspasos` ADD COLUMN `fecha` INTEGER")
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `personas` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`usuario_id` INTEGER NOT NULL, " +
+                "`nombre` TEXT NOT NULL, " +
+                "FOREIGN KEY(`usuario_id`) REFERENCES `usuarios`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_personas_usuario_id` ON `personas` (`usuario_id`)")
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `movimientos_prestamo` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`persona_id` INTEGER NOT NULL, " +
+                "`tipo` TEXT NOT NULL, " +
+                "`monto` REAL NOT NULL, " +
+                "`descripcion` TEXT NOT NULL, " +
+                "`fecha` INTEGER NOT NULL, " +
+                "`es_antiguo` INTEGER NOT NULL, " +
+                "`ingreso_id` INTEGER, " +
+                "FOREIGN KEY(`persona_id`) REFERENCES `personas`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                "FOREIGN KEY(`ingreso_id`) REFERENCES `ingresos`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_movimientos_prestamo_persona_id` ON `movimientos_prestamo` (`persona_id`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_movimientos_prestamo_ingreso_id` ON `movimientos_prestamo` (`ingreso_id`)")
+    }
+}

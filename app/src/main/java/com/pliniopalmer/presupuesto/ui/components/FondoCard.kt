@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -50,7 +51,8 @@ fun FondoCard(
     onDeleteClick: () -> Unit,
     onDeleteExpenseClick: (GastoEntity) -> Unit,
     onDeleteTraspasoClick: (TraspasoEntity) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAhorrarClick: (() -> Unit)? = null // Solo en los ahorros
 ) {
     var expanded by remember { mutableStateOf(false) }
 
@@ -74,7 +76,7 @@ fun FondoCard(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Fondo",
+                        text = if (onAhorrarClick != null) "Ahorro" else "Fondo",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -93,15 +95,25 @@ fun FondoCard(
             Spacer(modifier = Modifier.height(8.dp))
 
             LineaFondo("Saldo anterior", summary.saldoAnterior)
-            LineaFondo("Guardado", summary.asignadoMes)
-            if (summary.traspasos.isNotEmpty()) {
-                LineaFondo("Movido", summary.traspasosMes)
+            if (onAhorrarClick != null) {
+                LineaFondo("Ahorrado y retirado", summary.asignadoMes + summary.traspasosMes)
+            } else {
+                LineaFondo("Guardado", summary.asignadoMes)
+                if (summary.traspasos.isNotEmpty()) {
+                    LineaFondo("Movido", summary.traspasosMes)
+                }
             }
             LineaFondo("Gastado", -summary.gastadoTotal)
             HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
             LineaFondo("Saldo", summary.restante, color = getStatusColor(summary.status), destacada = true)
 
             Spacer(modifier = Modifier.height(12.dp))
+
+            if (onAhorrarClick != null) {
+                Button(onClick = onAhorrarClick, modifier = Modifier.fillMaxWidth()) {
+                    Text("Ahorrar")
+                }
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -146,7 +158,9 @@ fun FondoCard(
                         )
                     }
                     summary.traspasos.forEach { item ->
-                        FilaMovimiento(item.descripcion, null, item.monto, "Deshacer movimiento") {
+                        val detalle = listOfNotNull(item.traspaso.descripcion, item.traspaso.fecha?.let { formatDate(it) })
+                            .joinToString(" · ").ifEmpty { null }
+                        FilaMovimiento(item.descripcion, detalle, item.monto, "Deshacer movimiento") {
                             onDeleteTraspasoClick(item.traspaso)
                         }
                     }
@@ -178,7 +192,7 @@ private fun LineaFondo(
 }
 
 @Composable
-private fun FilaMovimiento(
+fun FilaMovimiento(
     descripcion: String,
     fecha: String?,
     monto: Double,

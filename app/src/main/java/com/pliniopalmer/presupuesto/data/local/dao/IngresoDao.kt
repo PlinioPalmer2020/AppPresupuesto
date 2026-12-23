@@ -20,6 +20,9 @@ interface IngresoDao {
     @Delete
     suspend fun deleteIngreso(ingreso: IngresoEntity)
 
+    @Query("DELETE FROM ingresos WHERE id = :id")
+    suspend fun deleteIngresoById(id: Long)
+
     @Query("SELECT * FROM ingresos WHERE usuario_id = :usuarioId ORDER BY fecha DESC")
     fun getIngresosByUsuarioFlow(usuarioId: Long): Flow<List<IngresoEntity>>
 }

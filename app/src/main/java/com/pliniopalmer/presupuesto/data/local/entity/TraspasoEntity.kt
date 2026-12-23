@@ -36,5 +36,8 @@ data class TraspasoEntity(
     @ColumnInfo(name = "destino_id")
     val destinoId: Long?,
     val monto: Double,
-    val mes: String // Formato "YYYY-MM"
+    val mes: String, // Formato "YYYY-MM"
+    val descripcion: String? = null,
+    /** Día exacto, si se eligió; siempre dentro de [mes]. */
+    val fecha: Long? = null
 )

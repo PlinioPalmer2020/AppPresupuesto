@@ -109,6 +109,21 @@ fun ReportScreen(
                             }
                         }
 
+                        if (reportState.totalPrestadoAnual != 0.0) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Total Prestado", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    text = formatCurrency(reportState.totalPrestadoAnual),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
                         HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
 
                         Row(
@@ -206,6 +221,16 @@ fun MonthlyReportCard(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.error
                 )
+            }
+            if (report.totalPrestado != 0.0) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Prestado:", style = MaterialTheme.typography.bodyMedium)
+                    Text(text = formatCurrency(report.totalPrestado), fontWeight = FontWeight.Bold)
+                }
             }
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
             Row(

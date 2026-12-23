@@ -29,6 +29,7 @@ import com.pliniopalmer.presupuesto.data.local.entity.IngresoEntity
 @Composable
 fun IncomeHistoryDialog(
     ingresos: List<IngresoEntity>,
+    idsDePagos: Set<Long>, // Ingresos creados por el pago de un préstamo
     onDismissRequest: () -> Unit,
     onDeleteIngreso: (IngresoEntity) -> Unit
 ) {
@@ -68,6 +69,13 @@ fun IncomeHistoryDialog(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    if (ingreso.id in idsDePagos) {
+                                        Text(
+                                            text = "Si lo eliminas, la deuda vuelve a subir",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
 
                                 Row(verticalAlignment = Alignment.CenterVertically) {

@@ -7,11 +7,14 @@ import androidx.room.RoomDatabase
 import com.pliniopalmer.presupuesto.data.local.dao.CategoriaDao
 import com.pliniopalmer.presupuesto.data.local.dao.GastoDao
 import com.pliniopalmer.presupuesto.data.local.dao.IngresoDao
+import com.pliniopalmer.presupuesto.data.local.dao.PrestamoDao
 import com.pliniopalmer.presupuesto.data.local.dao.TraspasoDao
 import com.pliniopalmer.presupuesto.data.local.dao.UsuarioDao
 import com.pliniopalmer.presupuesto.data.local.entity.CategoriaPrincipalEntity
 import com.pliniopalmer.presupuesto.data.local.entity.GastoEntity
 import com.pliniopalmer.presupuesto.data.local.entity.IngresoEntity
+import com.pliniopalmer.presupuesto.data.local.entity.MovimientoPrestamoEntity
+import com.pliniopalmer.presupuesto.data.local.entity.PersonaEntity
 import com.pliniopalmer.presupuesto.data.local.entity.PresupuestoMensualEntity
 import com.pliniopalmer.presupuesto.data.local.entity.SubcategoriaEntity
 import com.pliniopalmer.presupuesto.data.local.entity.TraspasoEntity
@@ -25,9 +28,11 @@ import com.pliniopalmer.presupuesto.data.local.entity.UsuarioEntity
         SubcategoriaEntity::class,
         GastoEntity::class,
         PresupuestoMensualEntity::class,
-        TraspasoEntity::class
+        TraspasoEntity::class,
+        PersonaEntity::class,
+        MovimientoPrestamoEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -36,6 +41,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun categoriaDao(): CategoriaDao
     abstract fun gastoDao(): GastoDao
     abstract fun traspasoDao(): TraspasoDao
+    abstract fun prestamoDao(): PrestamoDao
 
     companion object {
         @Volatile
@@ -48,7 +54,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "presupuesto_database"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                 INSTANCE = instance
                 instance

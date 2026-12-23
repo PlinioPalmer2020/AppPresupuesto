@@ -33,5 +33,8 @@ data class SubcategoriaEntity(
     val categoriaId: Long,
     val nombre: String,
     @ColumnInfo(defaultValue = "MENSUAL")
-    val tipo: TipoSubcategoria = TipoSubcategoria.MENSUAL
+    val tipo: TipoSubcategoria = TipoSubcategoria.MENSUAL,
+    /** Lo que un ahorro ya tenía antes de registrarlo: suma a su saldo sin salir de "Sin asignar". */
+    @ColumnInfo(name = "saldo_inicial", defaultValue = "0")
+    val saldoInicial: Double = 0.0
 )

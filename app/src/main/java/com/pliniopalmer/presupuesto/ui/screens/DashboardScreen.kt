@@ -14,6 +14,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -36,6 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.pliniopalmer.presupuesto.data.local.entity.CategoriaPrincipalEntity
 import com.pliniopalmer.presupuesto.data.local.entity.IngresoEntity
+import com.pliniopalmer.presupuesto.ui.components.AccesoModuloCard
 import com.pliniopalmer.presupuesto.ui.components.AddCategoryDialog
 import com.pliniopalmer.presupuesto.ui.components.AddIncomeBottomSheet
 import com.pliniopalmer.presupuesto.ui.components.CategoryCard
@@ -54,10 +57,14 @@ fun DashboardScreen(
     viewModel: MainViewModel,
     onCategoryClick: (Long) -> Unit,
     onReportsClick: () -> Unit,
+    onAhorrosClick: () -> Unit,
+    onPrestamosClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val ingresos by viewModel.ingresos.collectAsState()
+    val ahorros by viewModel.ahorrosState.collectAsState()
+    val prestamos by viewModel.prestamosState.collectAsState()
 
     var showAddIncomeSheet by remember { mutableStateOf(false) }
     var showIncomeHistoryDialog by remember { mutableStateOf(false) }
@@ -138,6 +145,25 @@ fun DashboardScreen(
             }
 
             item {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    AccesoModuloCard(
+                        icono = Icons.Default.Savings,
+                        titulo = "Ahorros",
+                        monto = ahorros.total,
+                        onClick = onAhorrosClick,
+                        modifier = Modifier.weight(1f)
+                    )
+                    AccesoModuloCard(
+                        icono = Icons.Default.People,
+                        titulo = "Me deben",
+                        monto = prestamos.total,
+                        onClick = onPrestamosClick,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            item {
                 Text(
                     text = "Categorías Principales",
                     style = MaterialTheme.typography.titleLarge,
@@ -210,6 +236,7 @@ fun DashboardScreen(
     if (showIncomeHistoryDialog) {
         IncomeHistoryDialog(
             ingresos = ingresos,
+            idsDePagos = prestamos.personas.flatMap { it.movimientos }.mapNotNull { it.ingresoId }.toSet(),
             onDismissRequest = { showIncomeHistoryDialog = false },
             onDeleteIngreso = { ingreso ->
                 viewModel.deleteIngreso(ingreso)
@@ -252,7 +279,7 @@ fun DashboardScreen(
             onDismissRequest = { showBorrarDatosDialog = false },
             title = { Text("Borrar todos los datos") },
             text = {
-                Text("Se eliminarán todos los perfiles con sus ingresos, categorías, presupuestos y gastos, y la app empezará desde cero. Esta acción no se puede deshacer.")
+                Text("Se eliminarán todos los perfiles con sus ingresos, categorías, presupuestos, gastos, ahorros y préstamos, y la app empezará desde cero. Esta acción no se puede deshacer.")
             },
             confirmButton = {
                 TextButton(
@@ -277,7 +304,9 @@ fun DashboardScreen(
             onDismissRequest = { categoryToDelete = null },
             title = { Text("Eliminar Categoría") },
             text = {
-                Text("¿Estás seguro de que deseas eliminar la categoría '${catSummary.categoria.nombre}'? Se eliminarán todas sus subcategorías con sus gastos de todos los meses, y ese dinero volverá a Sin asignar.")
+                if (catSummary.categoria.esAhorros) {
+                    Text("¿Estás seguro de que deseas eliminar '${catSummary.categoria.nombre}'? Se borrarán todos tus ahorros con su historial, como si nunca los hubieras creado: lo que ahorraste vuelve a Sin asignar, lo que retiraste se descuenta de ahí y los saldos iniciales desaparecen.")
+                } else Text("¿Estás seguro de que deseas eliminar la categoría '${catSummary.categoria.nombre}'? Se eliminarán todas sus subcategorías con sus gastos de todos los meses, y ese dinero volverá a Sin asignar.")
             },
             confirmButton = {
                 TextButton(

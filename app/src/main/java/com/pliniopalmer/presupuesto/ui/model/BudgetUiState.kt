@@ -15,13 +15,19 @@ enum class BudgetStatus {
 }
 
 /**
- * [totalIngresos] = [gastadoHistorico] + [totalApartado] + [dineroRealDisponible] ("Sin asignar").
- * Esos cuatro son de hoy; [totalPresupuestado] y [totalGastado] son del mes que se está viendo.
+ * [totalIngresos] + [ahorroInicial] =
+ * [gastadoHistorico] + [totalPrestado] + [totalApartado] + [dineroRealDisponible] ("Sin asignar").
+ * Esos seis son de hoy; [totalPresupuestado] y [totalGastado] son del mes que se está viendo, sin
+ * contar los ahorros.
  */
 data class FinancialOverview(
     val dineroRealDisponible: Double = 0.0,
     val totalIngresos: Double = 0.0,
+    /** Lo que los ahorros ya tenían antes de registrarlos en la app. */
+    val ahorroInicial: Double = 0.0,
     val gastadoHistorico: Double = 0.0,
+    /** Préstamos nuevos, sin descontar los pagos: esos ya cuentan como ingresos. */
+    val totalPrestado: Double = 0.0,
     val totalApartado: Double = 0.0,
     val totalPresupuestado: Double = 0.0,
     val totalGastado: Double = 0.0
@@ -39,7 +45,7 @@ data class TraspasoItem(
 
 /**
  * En un fondo, [restante] es el saldo acumulado al cierre del mes visto:
- * [saldoAnterior] + [asignadoMes] + [traspasosMes] − [gastadoTotal].
+ * [saldoAnterior] (incluye el saldo inicial) + [asignadoMes] + [traspasosMes] − [gastadoTotal].
  */
 data class SubcategoriaSummary(
     val subcategoria: SubcategoriaEntity,

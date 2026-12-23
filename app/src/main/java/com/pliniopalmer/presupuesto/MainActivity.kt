@@ -23,9 +23,12 @@ import androidx.navigation.navArgument
 import com.pliniopalmer.presupuesto.data.local.AppDatabase
 import com.pliniopalmer.presupuesto.data.local.UserPreferences
 import com.pliniopalmer.presupuesto.data.repository.PresupuestoRepository
+import com.pliniopalmer.presupuesto.ui.screens.AhorrosScreen
 import com.pliniopalmer.presupuesto.ui.screens.CategoryDetailScreen
 import com.pliniopalmer.presupuesto.ui.screens.CreateInitialUserScreen
 import com.pliniopalmer.presupuesto.ui.screens.DashboardScreen
+import com.pliniopalmer.presupuesto.ui.screens.PersonaDetailScreen
+import com.pliniopalmer.presupuesto.ui.screens.PrestamosScreen
 import com.pliniopalmer.presupuesto.ui.theme.PresupuestoTheme
 import com.pliniopalmer.presupuesto.ui.viewmodel.MainViewModel
 import com.pliniopalmer.presupuesto.ui.viewmodel.MainViewModelFactory
@@ -103,6 +106,12 @@ fun PresupuestoApp(viewModel: MainViewModel) {
                     },
                     onReportsClick = {
                         navController.navigate("reports")
+                    },
+                    onAhorrosClick = {
+                        navController.navigate("ahorros")
+                    },
+                    onPrestamosClick = {
+                        navController.navigate("prestamos")
                     }
                 )
             }
@@ -123,6 +132,42 @@ fun PresupuestoApp(viewModel: MainViewModel) {
                 )
             }
             
+            composable("ahorros") {
+                AhorrosScreen(
+                    viewModel = viewModel,
+                    onBackClick = {
+                        navController.popBackStack()
+                    }
+                )
+            }
+
+            composable("prestamos") {
+                PrestamosScreen(
+                    viewModel = viewModel,
+                    onPersonaClick = { personaId ->
+                        navController.navigate("prestamos/$personaId")
+                    },
+                    onBackClick = {
+                        navController.popBackStack()
+                    }
+                )
+            }
+
+            composable(
+                route = "prestamos/{personaId}",
+                arguments = listOf(
+                    navArgument("personaId") { type = NavType.LongType }
+                )
+            ) { backStackEntry ->
+                PersonaDetailScreen(
+                    personaId = backStackEntry.arguments?.getLong("personaId") ?: 0L,
+                    viewModel = viewModel,
+                    onBackClick = {
+                        navController.popBackStack()
+                    }
+                )
+            }
+
             composable("reports") {
                 com.pliniopalmer.presupuesto.ui.screens.ReportScreen(
                     viewModel = viewModel,
